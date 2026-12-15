@@ -68,7 +68,7 @@ for (const [fighter, [codes, count]] of Object.entries(variants)) {
 }
 
 export function costumes(id, expanded = false) {
-  return lists.get(id)?.[expanded ? 1 : 0] || []
+  return lists.get(id === 'Sk' ? 'Zd' : id)?.[expanded ? 1 : 0] || []
 }
 
 export function costumeFiles(expanded) {
@@ -82,7 +82,13 @@ export function costumeFiles(expanded) {
 // Only the explicit "Remember files" choice preloads unused model bytes.
 // Decode geometry and textures when a color is actually used.
 export async function cacheCostumes(read, expanded) {
+  // The transformation shares Zelda's color order. The retail delta
+  // intentionally contains only selectable fighters' alternate colors.
+  await Promise.all(
+    costumes('Sk', expanded)
+      .slice(1)
+      .map((c) => read('PlSk' + c.id + '.dat').catch(() => null)),
+  )
   const names = costumeFiles(expanded)
-  for (let i = 0; i < names.length; i += 6)
-    await Promise.all(names.slice(i, i + 6).map((name) => read(name)))
+  for (let i = 0; i < names.length; i += 6) await Promise.all(names.slice(i, i + 6).map((name) => read(name)))
 }

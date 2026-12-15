@@ -21,6 +21,7 @@ static void adventure_setup(void) {
     configNametags = true;
     configHostSaveSlot = 1;
     configAmountOfPlayers = MAX_PLAYERS;
+    configPlayerInteraction = PLAYER_INTERACTIONS_NONE;
     configBubbleDeath = true;
     configStayInLevelAfterStar = 0;
     configMasterVolume = EM_ASM_INT({return window.adventureOptions.muted ? 0 : 68;});

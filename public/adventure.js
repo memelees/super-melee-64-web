@@ -1,3 +1,4 @@
+import { adventureCombat } from './melee.js'
 import { makeAdventureActors } from './adventure-actors.js'
 import { adventureInput } from './controls.js'
 
@@ -19,6 +20,8 @@ export function startAdventure({
   factories,
   rom,
   stock,
+  damage,
+  cache,
   tag,
   fighter,
   costume,
@@ -34,6 +37,24 @@ export function startAdventure({
   frame.allow = 'autoplay'
   const loading = document.getElementById('loading')
   const actors = makeAdventureActors(renderer, factories, fighter, costume)
+  function setFighter(id, color) {
+    fighter = id
+    costume = color
+    module()?._adventure_set_fighter?.(id.charCodeAt(0), id.charCodeAt(1), color)
+  }
+  const fight = adventureCombat(
+    factories,
+    cache,
+    damage,
+    () => ({ fighter, costume }),
+    (id) => {
+      if (!factories[id]) {
+        toast('Reopen the two game files to add Sheik to an older save.')
+        return
+      }
+      setFighter(id, costume)
+    },
+  )
   const key = saveKey(room, solo)
   let state,
     saved,
@@ -68,7 +89,7 @@ export function startAdventure({
     state = next
     if (seen && !ready) window.__sm64AdventureReady()
     if (changed && state.host && saved) save(saved)
-    if (ready && !document.body.classList.contains('quiet')) {
+    if (ready) {
       status.textContent = solo
         ? 'Adventure · Offline'
         : (room || 'Open adventure') + ' · ' + state.players + '/16' + (state.host ? ' · Host' : '')
@@ -136,14 +157,10 @@ export function startAdventure({
       return ready
     },
     get appearance() {
-      return { fighter, costume }
+      return { fighter: fighter === 'Sk' ? 'Zd' : fighter, costume }
     },
     setEnabled: actors.setEnabled,
-    setFighter(id, color) {
-      fighter = id
-      costume = color
-      module()?._adventure_set_fighter?.(id.charCodeAt(0), id.charCodeAt(1), color)
-    },
+    setFighter,
     dispose() {
       if (ended) return
       clearTimeout(timer)
@@ -157,6 +174,7 @@ export function startAdventure({
       frame.contentWindow?.PeerNetwork?.shutdown()
       frame.remove()
       actors.dispose()
+      fight.dispose()
       loading.hidden = true
       document.body.classList.remove('adventuring')
       delete window.__sm64Launch

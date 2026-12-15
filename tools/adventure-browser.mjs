@@ -1,5 +1,6 @@
 // Optional integration test. Build dist with Adventure first. Only room
 // discovery is stubbed. Two actual CoopDX instances talk over BroadcastChannel.
+import { POSE } from '../public/moves.js'
 import { strict as assert } from 'node:assert'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
@@ -193,15 +194,45 @@ try {
   const guest = await enter(invite, false, 'Fx', 2)
   await Promise.all([expectPlayer(host, 1, 'Fx', 2), expectPlayer(guest, 1, 'Pk', 1)])
   console.log('Both tabs entered the castle grounds with two fighters and a working depth pass.')
-  const start = await host.evaluate(() => window.probe.players[1].x)
+  // Both spawn in reach. Test a real grab and throw before moving apart.
+  await Promise.all(
+    [guest, host].map((p) =>
+      p.waitForFunction(
+        (idle) => window.__sm64Pose(0)?.pose === idle && window.__sm64Pose(1)?.pose === idle,
+        POSE.idle,
+      ),
+    ),
+  )
+  await guest.keyboard.down('ShiftLeft')
+  await guest.waitForFunction((hold) => window.__sm64Pose(0)?.pose === hold, POSE.hold)
+  await guest.keyboard.up('ShiftLeft')
+  await guest.keyboard.down('j')
+  await host.waitForFunction(() => window.__sm64Pose(0)?.percent === 3)
+  await guest.keyboard.up('j')
+  await guest.keyboard.down('q')
+  await host.waitForFunction(() => window.__sm64Pose(0)?.y > 300)
+  await guest.keyboard.up('q')
+  await host.waitForFunction((idle) => window.__sm64Pose(0)?.pose === idle, POSE.idle)
+  await guest.keyboard.down('k')
+  await host.waitForFunction(() => window.__sm64Pose(0)?.percent >= 8)
+  await guest.keyboard.up('k')
+  await guest.waitForFunction(
+    (idle) => window.__sm64Pose(0)?.pose === idle && window.__sm64Pose(1)?.percent >= 8,
+    POSE.idle,
+  )
+  console.log('Fox caught, pummeled, threw and shot the other player. Both clients registered the damage.')
+  const start = await host.evaluate(() => window.__sm64Pose(1).x)
   await guest.keyboard.down('d')
-  await guest.waitForFunction(() => window.probe.players[0]?.pose === 1 && window.probe.players[0].speed > 5)
+  await guest.waitForFunction(
+    (poses) => poses.includes(window.probe.players[0]?.pose) && Math.abs(window.__sm64Pose(0)?.vx) > 5,
+    [POSE.walk, POSE.dash, POSE.run],
+  )
   await guest.waitForFunction(
     (tick) => window.probe.tick >= tick + 7,
     await guest.evaluate(() => window.probe.tick),
   )
   await guest.keyboard.up('d')
-  await host.waitForFunction((start) => Math.abs(window.probe.players[1]?.x - start) > 50, start)
+  await host.waitForFunction((start) => Math.abs(window.__sm64Pose(1)?.x - start) > 50, start)
   await guest.keyboard.press('F6')
   await guest.locator('#selection').waitFor()
   await pick(guest, 'Pk', 2)

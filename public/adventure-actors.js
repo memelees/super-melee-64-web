@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { POSE } from './moves.js'
+import { makeAdventureEffects } from './adventure-effects.js'
 
 // Layout of AdventureView in engine/fighters.inc.c. The iframe calls us
 // synchronously from its interpolation pass so the two canvases stay in step.
@@ -22,8 +24,8 @@ const clips = [
   'fall',
   'fall',
 ]
-const fallback = { Wf: 'Fx', Sn: 'Fc', Ts: 'Pk', Dd: 'Dk', Lz: 'Kp', Lc: 'Ns', De: 'Kb' }
-const scale = 160 / 1.7
+const fallback = { Sk: 'Zd', Wf: 'Fx', Sn: 'Fc', Ts: 'Pk', Dd: 'Dk', Lz: 'Kp', Lc: 'Ns', De: 'Kb' }
+const scale = 10 // SM64 units per native Melee unit.
 
 // The two contexts cannot share a depth buffer. The engine already clips
 // and transforms each opaque triangle on the CPU. Replay its positions in
@@ -98,6 +100,17 @@ function releaseTint(actor) {
 }
 
 function animate(actor, tick, pose, direction, speed) {
+  const obj = actor.model.object
+  actor.shield.visible = pose === POSE.shield
+  if (pose >= POSE.idle) {
+    // During Melee control the last field holds the engine's exact 60 Hz
+    // animation frame, including hitlag, startup and recovery.
+    actor.pose = pose
+    actor.model.pose(pose, speed, direction)
+    obj.position.set(0, 0, 0)
+    obj.rotation.x = 0
+    return
+  }
   if (actor.pose !== pose || actor.direction !== direction || tick < actor.start) {
     actor.pose = pose
     actor.direction = direction
@@ -113,12 +126,11 @@ function animate(actor, tick, pose, direction, speed) {
   if (pose === 5) t %= 0.32
   if (pose === 12) t += 0.4 // Holding uses the looping part of the catch motion.
   actor.model.pose(clips[pose] || 'idle', t, direction)
-  const obj = actor.model.object
   if (pose >= 13) {
     // The game's water and flight actions orient the player by pitch and
     // yaw. Rotate our upright falling clip around the torso to lie prone.
-    obj.position.y = pose === 15 ? 0.5 : 0.75
-    obj.position.z = -0.7
+    obj.position.y = pose === 15 ? 4.7 : 7
+    obj.position.z = -6.6
     obj.rotation.x = pose === 13 ? 1.32 + Math.sin(t * 7) * 0.09 : 1.5
   } else {
     obj.position.set(0, 0, 0)
@@ -130,6 +142,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
   const scene = new THREE.Scene()
   const mask = depthMask()
   scene.add(mask.mesh)
+  const effects = makeAdventureEffects(scene)
   const camera = new THREE.Camera()
   const players = new Map()
   const key = new THREE.DirectionalLight(0xfff5da, 2.1)
@@ -160,12 +173,13 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       actor = null
     }
     if (!actor) {
-      const model = factories[id](color)
+      const model = factories[id](color, true)
       const root = new THREE.Group()
       root.matrixAutoUpdate = false
       root.add(model.object)
       scene.add(root)
-      actor = { id, color, model, root }
+      const shield = effects.shield(slot, root, factories[id].shield, factories[id].shieldCenter?.())
+      actor = { id, color, model, root, shield }
       players.set(slot, actor)
     }
     return actor
@@ -211,8 +225,10 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
     for (const [slot, actor] of players)
       if (!actor.root.visible && tick - actor.lastSeen > 90) remove(slot, actor)
 
-    if (count) renderer.render(scene, camera)
-    else renderer.clear()
+    if (count) {
+      effects.draw(players, tick)
+      renderer.render(scene, camera)
+    } else renderer.clear()
     if (!announced && localVisible) {
       announced = true
       window.__sm64AdventureReady?.()
@@ -236,6 +252,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       if (window.__sm64FighterFrame === draw) delete window.__sm64FighterFrame
       for (const [slot, actor] of players) remove(slot, actor)
       mask.dispose()
+      effects.dispose()
       renderer.setClearColor(priorColor, priorAlpha)
       renderer.clear()
     },

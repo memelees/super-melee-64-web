@@ -2,6 +2,7 @@
 // while the skeleton and the playback clock are unique to each instance.
 import * as THREE from 'three'
 import { costumes } from './costumes.js'
+import { POSE, makeMoves } from './moves.js'
 
 export const roster = [
   { id: 'Fx', name: 'Fox' },
@@ -65,7 +66,7 @@ function archive(bytes, start = 0) {
 
 // The first visibility table contains the high-detail meshes, grouped by
 // variant (e.g. normal and alternate equipment). Exclude the duplicate LOD.
-function visibleParts({ u, b, root }, id, index) {
+function visibleParts({ u, b, root }, id, index, propGroup = -1) {
   const desc = u(root + 8)
   // Only costumes with a different set of props need another visibility
   // table. Some Akaneia outfits reuse a retail accessory slot.
@@ -87,7 +88,9 @@ function visibleParts({ u, b, root }, id, index) {
   check(u(desc) <= 12)
   for (let i = 0; i < u(desc); i++) {
     // These prop sets are only equipped for specific native moves.
-    if ((id === 'Pe' && i === 3) || ((id === 'Gn' || id === 'Dd') && i === 1)) continue
+    if (propGroup >= 0) {
+      if (i !== propGroup) continue
+    } else if ((id === 'Pe' && i === 3) || ((id === 'Gn' || id === 'Dd') && i === 1)) continue
     if (!u(table + i * 8)) continue
     const first = u(table + i * 8 + 4)
     const ids = u(first + 4)
@@ -640,14 +643,26 @@ const clips = {
   ThrowLw: 'throwDown',
 }
 
-function readAnimations(bytes, joints, id) {
+function readAnimations(bytes, joints, id, metadata) {
+  const bank = new Map(),
+    byName = new Map()
   const actions = new Map()
   let p = 0
-  while (p + 32 <= bytes.length && actions.size < 21) {
+  while (p + 32 <= bytes.length) {
+    if (!(bytes[p] || bytes[p + 1] || bytes[p + 2] || bytes[p + 3])) break
+    const offset = p
     const dat = archive(bytes, p)
     const { f, root, size, name } = dat
     p += (size + 31) & ~31
     const clipName = name.match(/_ACTION_(\w+)_figatree$/)?.[1]
+    if (!clipName) continue
+    const duration = f(root + 8)
+    if (!Number.isFinite(duration) || duration <= 0) continue
+    // All states sharing a motion also share its lazily decoded curves.
+    const entry = { clip: clipName, duration, dat, jointCount: joints.length, channels: null }
+    bank.set(offset, entry)
+    byName.set(clipName, entry)
+    check(bank.size <= 768)
     let action = Object.hasOwn(clips, clipName) ? clips[clipName] : undefined
     if (id === 'Ca') {
       if (action === 'special') continue
@@ -659,13 +674,12 @@ function readAnimations(bytes, joints, id) {
       if (clipName === (id === 'Pe' ? 'SpecialSJump' : 'SpecialS')) action = 'specialSide'
     }
     if (!action || actions.has(action)) continue
-    const duration = f(root + 8)
-    check(Number.isFinite(duration) && duration > 0)
-    // The rarer motion curves are only decoded when a player uses them.
-    actions.set(action, { duration, dat, jointCount: joints.length, channels: null })
+    actions.set(action, entry)
   }
   check(actions.size === 21)
-  return actions
+  const native = makeMoves(metadata, bank, id)
+  check(native.move(POSE.idle))
+  return { actions, byName, ...native }
 }
 
 function readChannels(dat, jointCount, id) {
@@ -710,6 +724,7 @@ const contactFrames = {
   Ss: [4, 12, 14, 9, 8, 19, 7, 10, 17],
   Ys: [3, 14, 10, 8, 6, 14, 6, 8, 27],
   Zd: [11, 16, 17, 5, 12, 14, 4, 9, 13],
+  Sk: [2, 12, 5, 5, 5, 12, 5, 6, 6],
   Cl: [6, 15.5, 11, 14, 21, 13, 9, 8, 23],
   Dr: [2.5, 12, 9, 5, 6, 10, 6, 9, 12],
   Fe: [6.5, 13, 10, 9, 10, 15, 7, 16, 6],
@@ -764,18 +779,155 @@ function frameFor(id, action, seconds, duration) {
   return Math.min(duration, seconds * 60)
 }
 
-function buildModel(id, dat, metadata, skeletonData, actions, index, size, hat) {
+const capeBase = { Ms: 44, Fe: 46, Gn: 37 }
+
+function samplePose(id, bank, joints, values, action, time, moveDir) {
+  const native = typeof action === 'number'
+  let clip, frame
+  if (native) {
+    const state = bank.sample(action, moveDir, time)
+    clip = bank.byName.get(state.motion.clip)
+    frame = state.frame
+  } else {
+    // Arena and menus use seconds and align to their own server clock.
+    const key = actionKey(action, time, moveDir)
+    clip = bank.actions.get(key) || bank.actions.get('idle')
+    frame = frameFor(id, key, time, clip.duration)
+  }
+  clip.channels ??= readChannels(clip.dat, clip.jointCount, id)
+  const seconds = native ? time / 60 : time
+  const idle = action === POSE.idle || action === 'idle'
+  const moving = action === POSE.run || action === 'run'
+  const cape = capeBase[id]
+  for (let i = 0; i < joints.length; i++) {
+    const initial = joints[i].initial
+    for (let j = 0; j < 9; j++) values[i][j] = initial[j]
+  }
+  for (const { j, field, keys } of clip.channels) values[j][field] = sample(keys, frame)
+  // The native engine simulates the tie after animation. Keep its chain
+  // hanging from the collar in torso space instead of through the chin.
+  if (id === 'Dk') {
+    values[66][0] = 0.3 + 0.035 * Math.sin(seconds * 6)
+    for (let i = 67; i <= 70; i++) values[i][0] = 0.08
+  }
+  if (id === 'Pe' && idle) {
+    // Keep the skirt spread around the hips at rest.
+    for (let k = 19; k < 62; k += 6) values[k][0] -= 0.28
+  }
+  if (id === 'Sn' && (native || action === 'attack' || action === 'special')) {
+    // Preserve the punch stretch without compounding the glove's
+    // enlargement down every finger of Three's hierarchical skeleton.
+    for (const palm of [26, 42]) {
+      for (let k = palm - 2; k <= palm + 11; k++) {
+        for (let axis = 3; axis <= 5; axis++) {
+          values[k][axis] = Math.min(values[k][axis], k > palm ? 1 : 1.28)
+        }
+      }
+    }
+  }
+  // The native game moves the cape after applying the character's pose.
+  // Add a travelling ripple down the centre and both side chains.
+  if (cape && (moving || idle)) {
+    const phase = seconds * (moving ? 13 : 4)
+    for (let i = 0; i < 3; i++) {
+      const k = cape + i * 5
+      if (moving && id !== 'Gn') values[k + 1][0] -= 0.26
+      for (let j = 1; j < 4; j++) {
+        values[k + j][0] += (moving ? 0.16 : 0.038) * Math.sin(phase - 1.35 * j + 0.25 * i)
+      }
+    }
+  }
+}
+
+// A fighter's script can address either a model-specific joint or a common
+// body part. PlCo.dat maps body parts to joints in internal fighter order.
+const partsOrder =
+  'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp Nn Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe Wf Dd Lz Lc Sn De Ts'.split(
+    ' ',
+  )
+async function commonParts(read, id, jointCount) {
+  try {
+    const { root, u, b } = archive(await read('PlCo.dat'))
+    const offset = partsOrder.indexOf(id) * 4
+    const parts = u(u(root + 16) + offset)
+    const start = u(parts + 4)
+    const count = u(parts + 8)
+    if (!start || !count || count > 180) return null
+    // The native parts list reserves slots for attached objects. Kirby,
+    // for instance, has gaps between the joints stored in his model.
+    const extra = u(u(root + 20) + offset)
+    const reserved = new Set()
+    if (extra && u(extra + 4) <= 32) {
+      const list = u(extra)
+      for (let i = 0; i < u(extra + 4); i++) reserved.add(b[list + i * 4])
+    }
+    const indices = []
+    let dense = 0
+    for (let i = 0; i < count; i++) indices[i] = reserved.has(i) ? -1 : dense++
+    // The compact Akaneia overlay retains the retail common table.
+    // Expanded fighters replace unrelated retail slots in that table.
+    if (dense !== jointCount) return null
+    return { parts: b.slice(start, start + 54), indices }
+  } catch {
+    // Older saved sets may contain only the individual fighter archives.
+  }
+  return null
+}
+
+// Reuse the exact pose sampler for collision queries between render frames.
+// Evaluate only bones in the ancestor chain. The four hitboxes of a move
+// commonly share a hand or foot and almost all of the same parents.
+function jointSampler(id, bank, joints, mapping, scale) {
+  const values = joints.map((j) => j.initial.slice())
+  const matrices = joints.map(() => new THREE.Matrix4())
+  const ready = new Uint8Array(joints.length)
+  const rotation = new THREE.Euler(),
+    quaternion = new THREE.Quaternion()
+  const position = new THREE.Vector3(),
+    stretch = new THREE.Vector3()
+  let lastPose, lastDir, lastFrame
+  function matrix(i) {
+    const m = matrices[i]
+    if (!ready[i]) {
+      const v = values[i]
+      quaternion.setFromEuler(rotation.set(v[0], v[1], v[2], 'ZYX'))
+      m.compose(position.fromArray(v, 6), quaternion, stretch.fromArray(v, 3))
+      const parent = joints[i].parent
+      if (parent >= 0) m.premultiply(matrix(parent))
+      ready[i] = 1
+    }
+    return m
+  }
+  return function joint(pose, direction, frame, bone, x = 0, y = 0, z = 0, common = false) {
+    if (common) bone = mapping ? mapping.parts[bone] : bone === 4 ? 4 : null
+    if (mapping) bone = mapping.indices[bone]
+    if (!Number.isInteger(bone) || bone < 0 || bone >= joints.length || !Number.isFinite(frame)) return null
+    if (pose !== lastPose || direction !== lastDir || frame !== lastFrame) {
+      samplePose(id, bank, joints, values, pose, frame, direction)
+      ready.fill(0)
+      lastPose = pose
+      lastDir = direction
+      lastFrame = frame
+    }
+    const transform = matrix(bone)
+    position.set(x, y, z).applyMatrix4(transform).multiplyScalar(scale)
+    return [position.z, position.y, position.x]
+  }
+}
+
+function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
   const { joints } = skeletonData
   check(id !== 'Dk' || joints.length >= 71)
   const visible = visibleParts(metadata, id, index)
   // The main model has fourteen parts before the independent hat pieces.
   if (hat) for (const part of hat.parts) visible.add(14 + part)
   const { geometry, materials } = drawGroups(dat, visible, skeletonData)
-  const cape = { Ms: 44, Fe: 46, Gn: 37 }[id]
+  const club = id === 'Pe' ? drawGroups(dat, visibleParts(metadata, id, index, 3), skeletonData) : null
+  const cape = capeBase[id]
   check(!cape || cape + 14 < joints.length)
   check(id !== 'Pe' || joints.length > 62)
   check(id !== 'Sn' || joints.length > 53)
-  function create() {
+  function create(adventure = false) {
     const object = new THREE.Group()
     const mesh = new THREE.SkinnedMesh(geometry, materials)
     const bones = joints.map(() => new THREE.Bone())
@@ -791,51 +943,17 @@ function buildModel(id, dat, metadata, skeletonData, actions, index, size, hat) 
     )
     mesh.bind(rig, new THREE.Matrix4())
     object.add(mesh)
+    let prop
+    if (club && adventure) {
+      prop = new THREE.SkinnedMesh(club.geometry, club.materials)
+      prop.bind(rig, new THREE.Matrix4())
+      prop.frustumCulled = false
+      mesh.add(prop)
+    }
 
-    function pose(action, seconds = 0, moveDir = 0) {
-      const key = actionKey(action, seconds, moveDir)
-      const clip = actions.get(key) || actions.get('idle')
-      clip.channels ??= readChannels(clip.dat, clip.jointCount, id)
-      const frame = frameFor(id, key, seconds, clip.duration)
-      for (let i = 0; i < joints.length; i++) {
-        const initial = joints[i].initial
-        for (let j = 0; j < 9; j++) values[i][j] = initial[j]
-      }
-      for (const { j, field, keys } of clip.channels) values[j][field] = sample(keys, frame)
-      // The native engine simulates the tie after animation. Keep its chain
-      // hanging from the collar in torso space instead of through the chin.
-      if (id === 'Dk') {
-        values[66][0] = 0.3 + 0.035 * Math.sin(seconds * 6)
-        for (let i = 67; i <= 70; i++) values[i][0] = 0.08
-      }
-      if (id === 'Pe' && action === 'idle') {
-        // Keep the skirt spread around the hips at rest.
-        for (let k = 19; k < 62; k += 6) values[k][0] -= 0.28
-      }
-      if (id === 'Sn' && (action === 'attack' || action === 'special')) {
-        // Preserve the punch stretch without compounding the glove's
-        // enlargement down every finger of Three's hierarchical skeleton.
-        for (const palm of [26, 42]) {
-          for (let k = palm - 2; k <= palm + 11; k++) {
-            for (let axis = 3; axis <= 5; axis++) {
-              values[k][axis] = Math.min(values[k][axis], k > palm ? 1 : 1.28)
-            }
-          }
-        }
-      }
-      // The native game moves the cape after applying the character's pose.
-      // Add a travelling ripple down the centre and both side chains.
-      if (cape && (action === 'run' || action === 'idle')) {
-        const moving = action === 'run'
-        const phase = seconds * (moving ? 13 : 4)
-        for (let i = 0; i < 3; i++) {
-          const k = cape + i * 5
-          if (moving && id !== 'Gn') values[k + 1][0] -= 0.26
-          for (let j = 1; j < 4; j++) {
-            values[k + j][0] += (moving ? 0.16 : 0.038) * Math.sin(phase - 1.35 * j + 0.25 * i)
-          }
-        }
-      }
+    function pose(action, time = 0, moveDir = 0) {
+      if (prop) prop.visible = action === POSE.smash && Math.abs(moveDir) !== 1
+      samplePose(id, bank, joints, values, action, time, moveDir)
       for (let i = 0; i < bones.length; i++) {
         const v = values[i],
           bone = bones[i]
@@ -845,7 +963,7 @@ function buildModel(id, dat, metadata, skeletonData, actions, index, size, hat) 
       }
     }
     pose('idle', 0)
-    if (!size.scale) {
+    if (!adventure && !size.scale) {
       mesh.updateMatrixWorld(true)
       mesh.computeBoundingBox()
       const bounds = mesh.boundingBox
@@ -853,20 +971,26 @@ function buildModel(id, dat, metadata, skeletonData, actions, index, size, hat) 
       size.scale = 1.7 / (bounds.max.y - bounds.min.y)
       size.offset = -bounds.min.y * size.scale
     }
-    const { scale, offset } = size
+    // The original campaign maps ten SM64 units to each Melee unit.
+    // Retain each fighter's authored proportions and origin in that mode.
+    const scale = adventure ? size.native : size.scale
+    const offset = adventure ? 0 : size.offset
     mesh.scale.setScalar(scale)
     mesh.position.y = offset
     // A dynamic box would require CPU skinning every vertex. Give all
     // clips room to extend, while skipping actors behind the camera.
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (0.85 - offset) / scale, 0), 5 / scale)
+    mesh.boundingSphere = adventure
+      ? new THREE.Sphere(new THREE.Vector3(0, 8, 0), 60)
+      : new THREE.Sphere(new THREE.Vector3(0, (0.85 - offset) / scale, 0), 5 / scale)
     return { object, pose, dispose: () => rig.dispose() }
   }
   // Instances only own their pose. Release the shared GPU data on file reset.
   create.dispose = () => {
-    geometry.dispose()
-    materials[0].map.dispose()
-    for (const material of materials) {
-      material.dispose()
+    for (const group of [{ geometry, materials }, club]) {
+      if (!group) continue
+      group.geometry.dispose()
+      group.materials[0].map.dispose()
+      for (const material of group.materials) material.dispose()
     }
   }
   return create
@@ -884,9 +1008,11 @@ export async function loadFighter(read, id) {
   const primary = archive(model)
   const skeleton = readJoints(primary)
   const metadata = archive(data)
-  const actions = readAnimations(animationBank, skeleton.joints, id)
-  const size = {}
-  const base = buildModel(id, primary, metadata, skeleton, actions, 0, size)
+  const bank = readAnimations(animationBank, skeleton.joints, id, metadata)
+  const size = { native: metadata.f(metadata.u(metadata.root) + 0x8c) }
+  check(size.native > 0 && size.native < 4)
+  const parts = await commonParts(read, id, skeleton.joints.length)
+  const base = buildModel(id, primary, metadata, skeleton, bank, 0, size)
   const models = new Map()
   let closed = false
 
@@ -912,16 +1038,16 @@ export async function loadFighter(read, id) {
       const hat = id === 'Pr' ? puffHat(dat, metadata, index) : null
       const rig = readJoints(dat, hat)
       check(rig.joints.length >= skeleton.joints.length)
-      entry.create = buildModel(id, dat, metadata, rig, actions, index, size, hat)
+      entry.create = buildModel(id, dat, metadata, rig, bank, index, size, hat)
     })()
     return entry
   }
 
-  function create(index = 0) {
-    if (!index || !Number.isInteger(index) || !variants[index]) return base()
+  function create(index = 0, adventure = false) {
+    if (!index || !Number.isInteger(index) || !variants[index]) return base(adventure)
     const entry = acquire(index)
     const initiallyLoaded = !!entry.create
-    let current = (entry.create || base)()
+    let current = (entry.create || base)(adventure)
     const object = current.object
     let disposed = false
     let action = 'idle',
@@ -931,7 +1057,7 @@ export async function loadFighter(read, id) {
       .then(() => {
         if (disposed || closed || !entry.create) return false
         if (!initiallyLoaded) {
-          const next = entry.create()
+          const next = entry.create(adventure)
           next.pose(action, time, direction)
           current.dispose()
           object.clear()
@@ -958,6 +1084,11 @@ export async function loadFighter(read, id) {
       },
     }
   }
+  create.move = bank.move
+  create.joint = jointSampler(id, bank, skeleton.joints, parts, size.native)
+  create.shield = metadata.f(metadata.u(metadata.root) + 0x90) * size.native
+  const shieldBone = metadata.b[metadata.u(metadata.root + 8) + 17]
+  create.shieldCenter = () => create.joint(POSE.shield, 0, 100, shieldBone)
   create.dispose = () => {
     if (closed) return
     closed = true

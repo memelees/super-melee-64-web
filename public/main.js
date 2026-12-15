@@ -203,6 +203,12 @@ async function prepare(saved = false) {
     factories[f.id] = await loadFighter(read, f.id)
     faces[f.id] = portrait(css, f.id)
   }
+  // Old saved imports may predate the addition of Sheik's archives.
+  try {
+    factories.Sk = await loadFighter(read, 'Sk')
+  } catch {
+    delete factories.Sk
+  }
   $('roster').replaceChildren()
   for (const f of fighters) {
     const b = make('button', $('roster'))
@@ -500,6 +506,8 @@ $('play').onclick = () => {
         fighter: selected,
         costume,
         stock: damage.stock,
+        damage,
+        cache: disc.cache,
         tag: shortTag($('nickname').value.trim() || $('nickname').placeholder),
         room,
         solo,

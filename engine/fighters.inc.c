@@ -169,6 +169,9 @@ static void adventure_draw(f32 delta, Mtx *camera) {
         adventureView.fade = (gWarpTransition.type & 1) ? 1.f - f : f;
     }
     if (count) {
+        EM_ASM({
+            window.parent.__sm64Camera = HEAPF32.subarray($0 >>> 2, ($0 >>> 2) + 16);
+        }, camera);
         Mat4 roll;
         mtxf_rotate_xy(roll, sCameraNode->rollScreen);
         mtxf_mul(adventureView.projection, roll, sPerspectiveMtx->m);
@@ -181,6 +184,16 @@ static void adventure_draw(f32 delta, Mtx *camera) {
         p->first = id[0];
         p->second = id[1];
         p->costume = (int)id[2] - 224;
+        EM_ASM({
+            var pose=window.parent.__sm64Pose;
+            var move=pose && pose($0);
+            if(move && move.pose >= 16 && move.pose <= 52) {
+                var i = $1 >>> 2;
+                HEAPF32[i+4] = move.pose;
+                HEAPF32[i+5] = move.direction;
+                HEAPF32[i+7] = move.frame + 2 * $2;
+            }
+        }, (int)p->slot, p, delta);
         Mtx *from = &adventureRoots[i].previous;
         Mtx *to = &adventureRoots[i].current;
         // Avoid collapsing the model for one frame on a 180 degree turn.

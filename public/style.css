@@ -1729,7 +1729,6 @@ body.ready #sky:before {
 #selection #rules {
   font-size: 13px;
 }
-body.adventuring #hud #player,
 body.adventuring #hud #labels {
   display: none;
 }

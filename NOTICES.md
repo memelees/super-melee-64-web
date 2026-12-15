@@ -6,6 +6,8 @@ This browser adaptation adds a local cartridge and disc importer, Three.js scene
 - The HALPST decoder in `public/music.js` adapts the local Smash Royale / melee3d audio converter to Web Audio. See [Smash Royale](https://github.com/memelees/smash-royale).
 - Original browser integration code is provided under GPL-3.0-or-later. Retain the licence and corresponding source with distributions of covered work. The source package contains the code and dependency lock file.
 
+- The Adventure controller adapts the host bridge and enemy interaction design from [Super Melee 64](https://github.com/memelees/super-melee-64), and movement and combat rules from the supplied [Smash Royale](https://github.com/memelees/smash-royale) sources, including `m3d_move.c`, `m3d_combat_rules.h` and `m3d_item.c`. The browser reads player-provided fighter archives locally.
+
 ## Adventure mode
 
 Adventure uses [zalo’s WebAssembly port](https://github.com/zalo/sm64coopdx/tree/1277ec162448cbb8944100a8411ec6bb394c9d10) of [SM64 Co-op Deluxe](https://github.com/coop-deluxe/sm64coopdx), based on [sm64ex-coop](https://github.com/djoslin0/sm64ex-coop), [sm64ex](https://github.com/sm64pc/sm64ex) and [the SM64 decompilation](https://github.com/n64decomp/sm64). DynOS was created by PeachyPeach.

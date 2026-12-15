@@ -14,20 +14,29 @@ Walk across the bridge, run into the front doors and take the stairs to the left
 
 | Adventure action | Keyboard | Standard gamepad |
 | --- | --- | --- |
-| Move or steer | WASD | Left stick |
+| Move, hold to walk | WASD, hold V | Tilt left stick |
 | Look or zoom | Arrow keys | Right stick |
 | Camera mode | C | R3 |
 | Jump, jump again or swim | Space or L | X or Y |
 | Talk or confirm | F or Space | X or Y |
-| Punch, kick or dive | J or comma | A |
-| Grab or throw | Left Shift | RB |
-| Crouch or ground pound | E or right Shift | LT or RT |
+| Attack | J or comma | A |
+| Special | K | B |
+| Aim up or down | Q or E | LB or LT |
+| Grab or shield | Left or right Shift | RB or RT |
+| Dodge or roll | I | L3 |
+| Ground pound while airborne | E + F | LT + L3 |
 | Pause or exit course | Enter | Start |
 | Change fighter or costume in place | F6 | Back |
 
-For a long jump, crouch while running and immediately jump. To throw Bowser, grab his tail, circle the stick or WASD and release with the grab button. Move the pointer and click **Controls** for in-game help.
+**Fighting.** Tap attack to jab. Tap again during the combo window to follow up. Attack while walking for a tilt or while running for a dash attack. Flick a direction and attack together for a smash. Hold the attack button to charge. For up and down tilts, hold the modifier before attacking. Jump and attack in a direction for an aerial. Press shield just before landing to shorten aerial landing lag. Higher damage makes launches stronger. Collect coins to lower your percentage.
 
-The fighters use the disc’s models, costumes, animations and stock portraits. Adventure uses the co-op game’s movement, interactions, health and attacks, plus a second aerial jump. The full Melee fighter simulation from the desktop crossover remains separate. Some poses and carried items approximate the native animation. Fighters can draw in front of translucent scenery. Adventure has the campaign’s own enemies. Select **Free roam** or **Battle royale** for percentage damage, special moves and CPU fighters.
+**Specials.** Press K alone, while steering, or with Q or E for the four directions. Try Fox’s blaster, Mario’s fireballs, Sonic’s homing attack, or Zelda’s down special to switch to Sheik. If you remembered your game files before this update, clear the import cache and select both files again to enable Sheik. Your campaign save is separate. The compact Akaneia patch includes five Sheik colors through the retail disc. A full Akaneia disc has two more.
+
+**Grabs.** Press Left Shift near another player. Attack to pummel, steer to throw forward or backward, or press Q or E to throw up or down. Grab a crate or a boss and press grab again to throw. To throw Bowser, grab his tail and circle the stick or WASD before releasing. Move the pointer and click **Controls** for in-game help.
+
+**How close is it to desktop?** Adventure reads movement stats, skeletal animations, hit and hurt volumes, attack timing, throw data and projectile properties from your disc. The browser implements the fighter state changes and special moves in JavaScript. It reuses the desktop crossover’s two fighter steps per world update, scale, camera-relative steering and 3D targeting rules. The WebAssembly host handles the campaign, including enemies, doors, hazards, swimming, wing-cap flight, carried objects, native boss mechanics and star collection.
+
+This is a playable approximation of the desktop Melee engine. Some special branches, charge levels, cancels, throws, projectiles and hit reactions differ. Kirby lacks copied abilities, Popo fights without Nana, and Egg Lay briefly immobilizes the target. Some held props and effects use simplified visuals. Fighters can draw in front of translucent scenery. Campaign enemies obey their usual interaction rules. Select **Free roam** or **Battle royale** to fight CPU opponents.
 
 ## Playing together on GitHub Pages
 
@@ -152,6 +161,6 @@ npm run test:explore
 npm run test:browser
 ```
 
-The browser checks require installed Chrome. The [Adventure checks](tools/adventure-browser.mjs) use the compiled engine, two tabs and local discovery to test an invite, movement, depth rendering, live costume switching and disconnects. See [research and test limits](RESEARCH.md). The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
+The browser checks require installed Chrome. The [Adventure checks](tools/adventure-browser.mjs) use the compiled engine, two tabs and local discovery to test an invite, movement, a grab, a pummel, an up throw, laser damage, depth rendering, live costume switching and disconnects. With a local disc, `test/moves.test.js` checks command data and runs every available fighter through grounded and airborne inputs on a flat test floor. See [research and test limits](RESEARCH.md). The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
 
 See [notices and credits](NOTICES.md). Game files, patches, extracted assets and screenshots are excluded from the source archive.

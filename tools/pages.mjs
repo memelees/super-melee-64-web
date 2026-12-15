@@ -12,6 +12,15 @@ const files = [
   'adventure-actors',
   'adventure-net',
   'adventure-shell',
+  'aim',
+  'articles',
+  'fighter-step',
+  'adventure-effects',
+  'moves',
+  'subactions',
+  'duel',
+  'melee',
+  'specials',
   'bob',
   'controls',
   'costumes',
@@ -71,7 +80,12 @@ if (adventure) {
   const resources = [...script.matchAll(/filename:"([^"]+)"/g)].map((m) => m[1])
   if (!resources.length || resources.some((name) => !/^\/sm64coopdx\/lang\/[A-Za-z]+\.ini$/.test(name)))
     throw Error('Unexpected resources in Adventure package')
-  if (!script.includes('_adventure_set_fighter') || script.includes('_dev_probe'))
+  if (
+    !script.includes('_adventure_set_fighter') ||
+    !script.includes('_adventure_blocked') ||
+    !script.includes('__sm64Transmit') ||
+    script.includes('_dev_probe')
+  )
     throw Error('Expected the release build of Adventure')
   if (!WebAssembly.validate(await readFile(adventure + '/sm64coopdx.wasm')))
     throw Error('Invalid WebAssembly engine')

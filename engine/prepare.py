@@ -34,7 +34,7 @@ edit('Makefile',
     ('    $(if $(wildcard mods),--preload-file mods@/sm64coopdx/mods) \\\n', ''),
     ('    $(if $(wildcard dynos),--preload-file dynos@/sm64coopdx/dynos) \\\n', ''),
     ('--shell-file src/pc/web/shell.html', '--shell-file src/pc/web/shell.html -g0'))
-for folder, name in [('pc','adventure'), ('game','fighters'), ('game','movement')]:
+for folder, name in [('pc','adventure'), ('game','fighters'), ('game','movement'),('game','enemies')]:
     filename = name + '.inc.c'
     update('src/'+folder+'/'+filename[:-1]+'h', (here / filename).read_text())
 
@@ -49,8 +49,17 @@ edit('src/pc/pc_main.c',
             ns_web_lobby_register(sWebRoomParam, unlisted);''', ''),
     ('            sProf_ticks++;', '            adventure_tick();\n            sProf_ticks++;'),
     ("console.error('[Web] gameLoop exception:', e);","window.adventureError('The adventure stopped. Rejoin from the fighter screen.'); console.error(e); return;"),
-    ("!document.hidden && _bgTimeout === null", "!document.hidden && _bgTimeout !== null"),
-    ('// Tab became visible again — switch back to rAF','clearTimeout(_bgTimeout); _bgTimeout = null;'))
+    ('var _bgTimeout = null;', 'var _raf = null; var _bgTimeout = null;'),
+    ('                _bgTimeout = null;\n                requestAnimationFrame(gameLoop);',
+     '                _bgTimeout = null;\n                _raf = requestAnimationFrame(gameLoop);'),
+    ("if (!document.hidden && _bgTimeout === null) {", """cancelAnimationFrame(_raf);
+            clearTimeout(_bgTimeout);
+            if (document.hidden) {
+                _bgTimeout = setTimeout(gameLoop, 50);
+            } else {"""),
+    ('// Tab became visible again — switch back to rAF\n                requestAnimationFrame(gameLoop);',
+     '_bgTimeout = null; _raf = requestAnimationFrame(gameLoop);'),
+    ('        requestAnimationFrame(gameLoop);\n    });','        _raf = requestAnimationFrame(gameLoop);\n    });'))
 edit('src/game/rendering_graph_node.c',
     # The renderer always requests a fixed reflection basis. The unused
     # view matrix and the proprietary SDK helper can both be dropped.
@@ -70,6 +79,8 @@ void render_hud_mario_lives(void) {'''),
     ('gMarioState->character->hudHeadTexture.texture',
      'adventureStock ? (const Texture *)adventureStock : gMarioState->character->hudHeadTexture.texture'))
 edit('src/game/mario.c',
+    ('        while (inLoop) {', '''        if (adventure_step(gMarioState)) inLoop = FALSE;
+        while (inLoop) {'''),
     ('s32 execute_mario_action(UNUSED struct Object *o) {',
      '#include "movement.inc.h"\ns32 execute_mario_action(UNUSED struct Object *o) {'),
     ('        update_mario_inputs(gMarioState);','        update_mario_inputs(gMarioState);\n        adventure_movement(gMarioState);'))
@@ -101,3 +112,6 @@ for path, text in patched_sources(original).items():
 
 from occlusion import add_occlusion
 add_occlusion(edit)
+
+from duel import add_duel
+add_duel(source)
