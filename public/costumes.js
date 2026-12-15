@@ -11,6 +11,7 @@ const variants = {
   Ns: ['Nr Ye Bu Gr Pi Bk', 4],
   Pe: ['Nr Ye Wh Bu Gr Re Bk', 5],
   Pp: ['Nr Gr Or Re Bu Br', 4],
+  Gw: ['Nr Re Bu Gr', 4],
   Pk: ['Nr Re Bu Gr Bk Wh', 4],
   Ss: ['Nr Pi Bk Gr La Aq Wh', 5],
   Ys: ['Nr Re Bu Ye Pi Aq Bk Wh', 6],
@@ -53,6 +54,10 @@ const shades = {
   Pr: ['Purple', '#8d4eb4'],
 }
 const custom = {
+  GwNr: ['Black', '#000000'],
+  GwRe: ['Red', '#6e0000'],
+  GwBu: ['Blue', '#00006e'],
+  GwGr: ['Green', '#006e00'],
   SnYe: ['Sky blue', '#62c1f6'],
   SnOr: ['Genesis blue', '#2444cf'],
   PrLa: ['Sleepy hat', '#b39be5'],
@@ -67,13 +72,22 @@ for (const [fighter, [codes, count]] of Object.entries(variants)) {
   lists.set(fighter, [full.slice(0, count), full])
 }
 
+// The partner uses the same palette index as Popo but her own file codes.
+const partner = ['Nr', 'Ye', 'Aq', 'Wh', 'Gr', 'Bu'].map((id) => ({
+  id,
+  name: shades[id][0],
+  color: shades[id][1],
+}))
+
 export function costumes(id, expanded = false) {
+  if (id === 'Nn') return expanded ? partner : partner.slice(0, 4)
   return lists.get(id === 'Sk' ? 'Zd' : id)?.[expanded ? 1 : 0] || []
 }
 
 export function costumeFiles(expanded) {
   const files = []
   for (const id of lists.keys()) {
+    if (id === 'Gw') continue // All four palettes share PlGwNr.dat.
     for (const variant of costumes(id, expanded).slice(1)) files.push('Pl' + id + variant.id + '.dat')
   }
   return files
@@ -82,13 +96,25 @@ export function costumeFiles(expanded) {
 // Only the explicit "Remember files" choice preloads unused model bytes.
 // Decode geometry and textures when a color is actually used.
 export async function cacheCostumes(read, expanded) {
-  // The transformation shares Zelda's color order. The retail delta
-  // intentionally contains only selectable fighters' alternate colors.
+  // The transformation shares Zelda's color order.
   await Promise.all(
     costumes('Sk', expanded)
       .slice(1)
       .map((c) => read('PlSk' + c.id + '.dat').catch(() => null)),
   )
+  await Promise.all(
+    costumes('Nn', expanded)
+      .slice(1)
+      .map((c) => read('PlNn' + c.id + '.dat').catch(() => null)),
+  )
+  // A few copied powers replace Kirby's entire costume.
+  for (const c of costumes('Kb', expanded).slice(1)) await cacheCopies(read, c.id)
   const names = costumeFiles(expanded)
   for (let i = 0; i < names.length; i += 6) await Promise.all(names.slice(i, i + 6).map((name) => read(name)))
+}
+
+export async function cacheCopies(read, variant) {
+  await Promise.all(
+    ['Dk', 'Pr', 'Mt', 'Fc', 'Gw'].map((id) => read('PlKb' + variant + 'Cp' + id + '.dat').catch(() => null)),
+  )
 }

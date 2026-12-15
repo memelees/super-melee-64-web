@@ -46,6 +46,7 @@ export const POSE = Object.freeze({
 // first whenever the fighter has a separate one.
 const specials = {
   Mr: ['N', 'S', 'Hi', 'Lw'],
+  Gw: ['N', 'S', 'Hi', 'Lw LwCatch LwShoot'],
   Fx: ['NStart NLoop NEnd', 'SStart S SEnd', 'HiHold Hi HiFall', 'LwStart LwLoop LwEnd'],
   Ca: ['N', 'SStart S', 'Hi HiCatch HiThrow', 'Lw LwEnd'],
   Pk: ['N', 'SStart S SEnd', 'HiStart HiEnd', 'LwStart LwLoop LwEnd'],

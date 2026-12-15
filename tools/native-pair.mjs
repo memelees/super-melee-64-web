@@ -4,11 +4,13 @@ import assert from 'node:assert/strict'
 import { openAsBlob } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { Matrix4, Scene } from 'three'
 import { readDisc } from '../public/import.js'
 import { nativeBattle, characterId } from '../public/native-battle.js'
 import { cacheBattle, mount } from '../public/native-runtime.js'
 import { makeDuel } from '../public/duel.js'
 import { packetSize } from '../public/native-network.js'
+import { itemModels } from '../public/item-models.js'
 
 const { MELEE_BUILD, AKANEIA_ISO } = process.env
 assert(MELEE_BUILD && AKANEIA_ISO, 'Set MELEE_BUILD and AKANEIA_ISO to local files')
@@ -53,6 +55,7 @@ async function actor(player, id, z) {
     () => {},
   )
   return {
+    game,
     player,
     duel,
     state,
@@ -62,16 +65,31 @@ async function actor(player, id, z) {
     receive: window.__sm64Receive,
   }
 }
-async function check(id, opponent, distance, damage, expectedMotion) {
+async function check(id, opponent, distance, damage, expectedMotion, item) {
   const a = await actor(0, id, 0),
     b = await actor(5, opponent, -distance)
   const moves = new Set()
+  const held = new Set(),
+    released = new Set()
+  const models = item && itemModels(new Scene(), disc.cache)
+  const viewMatrix = new Matrix4().makeTranslation(0, 0, -1000)
+  let receipts = 0
   for (let i = 0; i < 145; i++) {
     for (const who of [a, b]) {
       const { state: m, fighter, view, duel } = who
       view[1] = m.y
       const c = { mag: 0, stickX: 0, stickY: 0, yaw: m.yaw }
-      if (who === a) c.special = (i >= 4 && i < 19) || (i >= 65 && i < 73) || (i >= 100 && i < 109)
+      if (who === a && item) {
+        if (i === 12) assert.equal(a.game._battlePickup(item.kind), 1)
+        if (i === 38) {
+          assert.equal(m.heldItem, item.kind)
+          c[item.throw ? 'grab' : 'attack'] = true
+        }
+        // A neutral grab tosses upwards. Aim the forward throw at the peer.
+        if (item.throw) view[30] = c.mag = c.stickY = +(i >= 38 && i < 44)
+      } else if (who === a) {
+        c.special = (i >= 4 && i < 19) || (i >= 65 && i < 73) || (i >= 100 && i < 109)
+      }
       const hits = []
       assert(
         fighter.step(m, view, c, hits, (h, list) => {
@@ -83,6 +101,7 @@ async function check(id, opponent, distance, damage, expectedMotion) {
       duel.tick(m, hits, c)
       assert(m.nativeScene, 'Native duel stopped')
       if (who === a) moves.add(m.motion)
+      if (who === a && m.connected) receipts++
       if (!m.nativeHeld) {
         m.x += m.vx
         m.y = Math.max(0, m.y + m.vy)
@@ -98,15 +117,114 @@ async function check(id, opponent, distance, damage, expectedMotion) {
       from.send(wire, from.player)
       to.receive(wire, to.player, slot, from.player, x, y, z)
       assert.notEqual(to.duel.remote(slot)?.character, undefined)
+      if (from === a && item) {
+        models.begin()
+        const effects = to.duel.remote(slot).effects
+        for (const local of a.state.nativeEffects) {
+          const remote = effects.find(
+            (e) => e.serial === (local.serial & 65535) && e.itemKind === local.itemKind,
+          )
+          assert(remote, 'Missing remote item ' + local.itemKind)
+          assert.equal(remote.held, local.held)
+          assert.equal(remote.hide, local.hide >>> 0)
+          for (const axis of ['x', 'y', 'z']) assert(Math.abs(remote[axis] - local[axis]) <= 0.5)
+          assert(models.draw(remote, viewMatrix), 'Missing local model ' + remote.itemKind)
+          const visible = remote.held ? held : released
+          visible.add(remote.itemKind)
+        }
+      }
     }
     if (id === 'De' && i === 90) assert.equal(b.state.nativeHeld, false, 'Spit did not release the opponent')
   }
   assert.equal(b.state.percent, damage)
-  if (expectedMotion) assert(moves.has(expectedMotion), 'Missing native special state ' + expectedMotion)
+  if (expectedMotion) assert(moves.has(expectedMotion), 'Missing native state ' + expectedMotion)
+  if (item) {
+    assert(held.has(item.kind))
+    if (item.projectile) assert(released.has(item.projectile))
+    assert.equal(receipts, 1)
+    models.dispose()
+  }
   a.duel.dispose()
   b.duel.dispose()
-  console.log(id, opponent, damage + '%')
+  console.log(id, opponent, damage + '%', item?.name || '')
 }
 await check('Kb', 'Mr', 70, 8, 399)
+await check('Gw', 'Fx', 70, 13, 353)
+await check('Pp', 'Fx', 70, 46, 341)
 await check('Sn', 'Fx', 390, 16)
 await check('De', 'Fx', 70, 10, 353)
+await check('Fx', 'Mr', 130, 7, 120, { name: 'Beam Sword', kind: 12 })
+await check('Fx', 'Mr', 350, 4, 148, { name: 'Ray Gun', kind: 16, projectile: 35 })
+await check('Fx', 'Mr', 300, 5, 108, { name: 'Beam Sword throw', kind: 12, throw: true, projectile: 12 })
+await check('Fx', 'Mr', 300, 3, 108, { name: 'Ray Gun throw', kind: 16, throw: true, projectile: 16 })
+await check('Fx', 'Mr', 300, 16, 94, { name: 'Green Shell', kind: 14, projectile: 14 })
+
+// Grounded spawns can lose their third coordinate when the fighter
+// leaves the origin. Walk along Z and test the complete pickup cycle.
+async function collect(kind, walking = true) {
+  const { game, duel } = await actor(0, 'Fx', 0)
+  const ptr = game._battleBuffer(),
+    i = ptr >>> 2
+  let percent = 65,
+    z = 0,
+    held = false,
+    touched = false,
+    settled = false
+  for (let t = 0; t < 330; t++) {
+    if (t === (walking ? 70 : 30)) {
+      if (walking) assert(Math.abs(z) > 5)
+      assert.equal(game._battlePickup(kind), 1)
+    }
+    const pad = t === (walking ? 115 : 80) || t === 135 ? 0x100 : t === 195 ? 0x10 : 0
+    game.HEAPF32.set(
+      [
+        +!t,
+        characterId('Fx'),
+        0,
+        pad,
+        0,
+        0.65 * (walking && t >= 12 && t < 26),
+        0,
+        -1,
+        0,
+        1,
+        0,
+        0,
+        percent,
+        t % 2,
+        0,
+        0,
+      ],
+      i,
+    )
+    game._battleStep(ptr)
+    z += game.HEAPF32[i + 23]
+    percent = game.HEAPF32[i + 28]
+    const at = game._battleItems() >>> 2
+    held ||= game.HEAPF32[at + 2] === kind
+    if (kind === 10) touched ||= !!game.HEAPF32[i + 27]
+    if (kind === 26 || kind === 27) touched ||= Math.abs(game.HEAPF32[at + 4] - 1) > 0.1
+    if (t === 179 && kind === 8) assert.equal(percent, 0)
+    if (t === 179 && kind === 9) assert.equal(percent, 15)
+    if (t === 95 && kind === 32) assert(game.HEAPF32[at + 3] & 1)
+    if (t === 95 && kind === 33) assert(game.HEAPF32[at + 3] & 2)
+    if (kind === 12 && t > 260 && game.HEAPF32[at + 5]) {
+      const serial = game.HEAPF32[at + 5]
+      const ammo = game._battleSettle(serial)
+      assert(ammo >= 0)
+      assert.equal(game._battleSettle(serial), -1)
+      assert.equal(game._battlePickup(kind, ammo), 1)
+      settled = true
+    }
+  }
+  if (!walking) assert(settled)
+  assert(held || touched, 'No native pickup or touch state for ' + kind)
+  duel.dispose()
+}
+if (process.argv.includes('--items')) {
+  for (let kind = 0; kind < 35; kind++) await collect(kind)
+  // The moving throw breaks on impact. A separate stationary throw
+  // survives to exercise removal, replay rejection and a second pickup.
+  await collect(12, false)
+  console.log('All 35 common items passed after moving on the depth axis.')
+}

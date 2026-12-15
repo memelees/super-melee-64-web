@@ -136,12 +136,37 @@ function slot(id, file) {
     file.size > 0 ? (file.size / 1048576).toFixed(0) + ' MB · Ready' : 'Ready'
 }
 const costumeImages = new Map()
+function previewFighter(id, index) {
+  const factory = factories[id]
+  const actor = factory(index)
+  if (!factory.partner) return actor
+  const partner = factory.partner(index)
+  const object = new THREE.Group()
+  object.add(actor.object, partner.object)
+  object.scale.setScalar(0.86)
+  actor.object.position.set(-0.66, 0, 0.22)
+  partner.object.position.set(0.66, 0, -0.22)
+  actor.object.rotation.y = 0.18
+  partner.object.rotation.y = -0.55
+  return {
+    object,
+    pose(...args) {
+      actor.pose(...args)
+      partner.pose(...args)
+    },
+    dispose() {
+      actor.dispose()
+      partner.dispose()
+    },
+  }
+}
+
 function pick(id, index = 0) {
   const variants = costumes(id, expanded)
   costume = variants[index] ? index : 0
   const changed = selected !== id || !$('costumes').children.length
   selected = id
-  menu.show(() => factories[id](costume), id)
+  menu.show(() => previewFighter(id, costume), id)
   for (const b of $('roster').children) b.setAttribute('aria-pressed', b.dataset.fighter === id)
   $('fighterName').textContent = fighters.find((f) => f.id === id).name
   make('small', $('fighterName')).textContent = PROFILES[id][4]
@@ -215,6 +240,9 @@ async function prepare(saved = false) {
   menuArt = css
   damage = await loadDamage(read, $('player'))
   fighters = expanded ? [...roster, ...extraRoster] : roster
+  // Early remembered imports only included selectable characters.
+  if (saved && !['PlGw.dat', 'PlGwNr.dat', 'PlGwAJ.dat'].every((name) => disc.cache.has(name)))
+    fighters = fighters.filter((f) => f.id !== 'Gw')
   text($('rosterInfo'), (expanded ? 'Akaneia 1.0.1' : 'Melee') + '  ·  ' + fighters.length + ' fighters')
   song = await read('castle.hps').catch(() => null)
   for (const f of fighters) {
@@ -249,11 +277,12 @@ async function prepare(saved = false) {
       if (switching) confirmPick()
     }
   }
+  $('lookRow').querySelector('.random')?.remove()
   if (expanded) {
-    const random = make('button', $('roster'), 'random')
+    const random = make('button', $('lookRow'), 'random')
     random.setAttribute('aria-label', 'Random fighter')
     random.title = 'Random fighter'
-    random.textContent = '?'
+    random.textContent = 'Random fighter'
     random.onclick = () => $('roster').children[Math.floor(Math.random() * fighters.length)].click()
   }
   $('setup').hidden = $('logo').hidden = $('edition').hidden = true

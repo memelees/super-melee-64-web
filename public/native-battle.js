@@ -1,3 +1,5 @@
+import { readItems, visuals } from './items.js'
+import { readCompanion } from './companion.js'
 // The native bridge writes scalar values into one private, bounded transfer
 // buffer. The codec below converts its 60 Hz displacements into a 30 Hz course
 // step. Only the existing duel and actor protocols cross a browser boundary.
@@ -14,74 +16,6 @@ for (const [i, name] of added.entries()) {
   characters[34 + i] = name
 }
 export const characterId = (id) => characters.indexOf(id)
-const visuals = {
-  48: 'fire',
-  49: 'fire',
-  50: 'sword',
-  56: 'wind',
-  57: 'wind',
-  54: 'laser',
-  55: 'laser',
-  58: 'bomb',
-  59: 'bomb',
-  60: 'boomerang',
-  61: 'boomerang',
-  62: 'needle',
-  63: 'needle',
-  64: 'arrow',
-  65: 'arrow',
-  66: 'fire',
-  67: 'fire',
-  68: 'electric',
-  69: 'electric',
-  70: 'electric',
-  71: 'electric',
-  72: 'electric',
-  73: 'electric',
-  78: 'electric',
-  79: 'needle',
-  81: 'electric',
-  82: 'electric',
-  85: 'spark',
-  86: 'star',
-  88: 'star',
-  89: 'electric',
-  90: 'electric',
-  91: 'electric',
-  92: 'electric',
-  93: 'bomb',
-  94: 'charge',
-  95: 'missile',
-  96: 'needle',
-  97: 'needle',
-  98: 'spark',
-  99: 'turnip',
-  100: 'fire',
-  105: 'fire',
-  106: 'ice',
-  107: 'ice',
-  108: 'fire',
-  109: 'fire',
-  110: 'shadow',
-  111: 'spark',
-  112: 'shadow',
-  // Expanded item IDs come from the local 1.0.1 MxDt.dat table. Reuse
-  // the same effect families and network payload as the regular cast.
-  253: 'laser',
-  258: 'star',
-  259: 'star',
-  262: 'fire',
-  264: 'spark',
-  266: 'ice',
-  267: 'fire',
-  269: 'electric',
-  270: 'electric',
-  271: 'electric',
-  277: 'wind',
-  280: 'bomb',
-  281: 'star',
-  284: 'charge',
-}
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 function pad(c) {
   return (
@@ -265,6 +199,7 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
       m.nativeScene = instance
       m.nativeReset = reset
       m.nativeKind = scratch[1][17]
+      readCompanion(instance, m)
       m.nativeCharacter = player
       m.nativePad = pad(c)
       m.nativeX = right
@@ -330,6 +265,11 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
         if (item.done && owner >= 2 && owner < 10) hidden |= 1 << (owner - 2)
       }
       if (state === out) {
+        if (instance._battleItems) {
+          m.itemRadii = Array.from({ length: state[30] }, (_, slot) => state[199 + slot * 8])
+          readItems(instance, m, hidden, x + state[21] * 10, y + state[22] * 10, z + state[23] * 10, visuals)
+          continue
+        }
         m.nativeEffects = []
         for (let slot = 0; slot < state[30]; slot++) {
           if (hidden & (1 << slot)) continue

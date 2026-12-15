@@ -1,5 +1,6 @@
 // Each machine owns its fighter. Peers publish attacks and animation, never
 // commands to overwrite another actor's percentage, position or velocity.
+import { courseItems, dropEffect } from './items.js'
 import { packetSize, extend, readExtension, nativeNetwork } from './native-network.js'
 import { POSE as P, renderPose } from './moves.js'
 
@@ -138,6 +139,7 @@ function encode(bytes, seq, epoch, m, hits, pair, receipts, previousShots) {
     writeDamage(v, k + 16, h)
   }
   for (const fx of m.effects || []) {
+    if (fx.itemKind != null && m.nativeScene?._battleItems) continue
     if (bytes[11] >= 6) break
     const kind = effects.indexOf(fx.kind)
     if (kind < 0) continue
@@ -447,6 +449,7 @@ export function makeDuel(factories, cache) {
   const wire = new Uint8Array(packetSize),
     peers = new Map(),
     sent = new Map()
+  const course = courseItems()
   let network = nativeNetwork()
   let local = -1,
     clock = 0,
@@ -766,7 +769,11 @@ export function makeDuel(factories, cache) {
     receipts.length = Math.min(2, receipts.length)
   }
 
+  function prepareItems(m, battle, view, c) {
+    course.prepare(m, battle, view, c, peers, local, clock)
+  }
   function tick(m, hits = [], controls = {}) {
+    if (m.drop && !m.drop.winner) m.effects.push(dropEffect(m.drop))
     if (fighter !== m) {
       fighter = m
       previousShots = []
@@ -790,13 +797,16 @@ export function makeDuel(factories, cache) {
         const grant = network.step(m, peers, hits, local, clock, receipts)
         encode(wire, clock, epoch, m, packetHits(hits), null, receipts, previousShots)
         extend(wire, m, hits, previousShots, grant)
-        previousShots = hits.filter((h) => h.flags & SHOT)
+        previousShots = hits.filter((h) => h.flags & (SHOT | GRAB))
         fast = !!(
           hits.length ||
           receipts.length ||
           grant ||
+          m.request ||
+          m.drop?.winner ||
           m.nativeHeld ||
-          m.effects?.length ||
+          m.effects?.some((fx) => !fx.drop) ||
+          (m.drop && m.drop.age < 25) ||
           m.pose >= P.jab ||
           m.shield
         )
@@ -876,5 +886,5 @@ export function makeDuel(factories, cache) {
     )
     prepared = performance.now()
   }
-  return { tick, remote, dispose }
+  return { tick, remote, dispose, prepareItems }
 }

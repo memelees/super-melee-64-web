@@ -1,3 +1,5 @@
+import { writeItems, receiveItems } from './items.js'
+import { writeCompanion, receiveCompanion } from './companion.js'
 // Online play follows Super Melee 64's owner model. Each recipient checks
 // incoming attacks on its own native hurt volumes. A confirmed capture lets
 // the catcher run a real pair of fighters until the release or escape frame.
@@ -21,6 +23,7 @@ export function extend(bytes, m, hits, previous, pair) {
   if (!m.nativeScene || !m.active) return
   const v = new DataView(bytes.buffer, bytes.byteOffset, packetSize)
   const put = (i, n) => v.setFloat32(i, n, true)
+  writeCompanion(v, 1216, m)
   bytes[256] = 3
   bytes[257] = m.nativeCharacter
   bytes[258] = m.nativeKind
@@ -43,7 +46,7 @@ export function extend(bytes, m, hits, previous, pair) {
   }
   const current = hits.slice(0, capacity)
   const extra = previous
-    .filter((h) => hits.some((s) => s.source === h.source && s.flags & 1))
+    .filter((h) => h.flags & 16 || hits.some((s) => s.source === h.source && s.flags & 1))
     .slice(0, capacity - current.length)
   bytes[273] = extra.length
   for (const h of current.concat(extra)) {
@@ -58,6 +61,7 @@ export function extend(bytes, m, hits, previous, pair) {
     }
     for (const key of fields) bytes[pos++] = h[key] || 0
   }
+  writeItems(v, m, bytes[272])
 }
 
 export function readExtension(b, a, prior) {
@@ -146,6 +150,8 @@ export function readExtension(b, a, prior) {
     sub: b[278],
     state,
   })
+  receiveCompanion(v, 1216, a)
+  receiveItems(v, a, b[272])
   return true
 }
 
@@ -194,10 +200,10 @@ export function nativeNetwork() {
     for (const [slot, { peer, epoch }] of live)
       if (peers.get(slot) !== peer || epoch !== peer.epoch || !active(peer.state)) drop(peer)
     for (const [key, at] of complete) if (tick - at > 180) complete.delete(key)
-    for (const [key, r] of sent) if (tick - r.at > 18) sent.delete(key)
+    for (const [key, r] of sent) if (tick - r.at > 22) sent.delete(key)
     if (
       pair &&
-      (tick - pair.at > (pair.ended ? 5 : pair.role === REQUEST ? 12 : 24) || !peers.has(pair.peer.slot))
+      (tick - pair.at > (pair.ended ? 5 : pair.role === REQUEST ? 22 : 24) || !peers.has(pair.peer.slot))
     )
       finish()
     for (const peer of peers.values()) {
@@ -219,6 +225,13 @@ export function nativeNetwork() {
         dz,
         a.capFlags,
         a.shield,
+        +!!a.partner,
+        a.partner?.dx || 0,
+        a.partner?.dy || 0,
+        a.partner?.dz || 0,
+        a.partner?.yaw || 0,
+        +!!a.partner?.grounded,
+        a.partner?.percent || 0,
       ])
       if (call(1, peer) !== 0) {
         peer.pending.length = 0
@@ -236,7 +249,7 @@ export function nativeNetwork() {
           record &&
           record.flags & 16 &&
           record.sub === a.sub &&
-          tick - record.at <= 10 &&
+          tick - record.at <= 22 &&
           near(m, a) < 700 &&
           call(4, peer, id, a.sub) === 0
         )

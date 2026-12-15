@@ -30,7 +30,8 @@ static void smb_native_remote_shield(unsigned seat, unsigned sub, int shielding)
 
 /* Seats 4..18 are peers 1..15. Local coordinates are in the fighter scene,
  * before the final SM64 world-space conversion by the owner. */
-static int web_proxy(unsigned seat, int character, int costume, const SmbFighterState *pose) {
+static int web_proxy(unsigned seat, int character, int costume, const SmbFighterState *pose,
+                     const SmbFighterState *partner) {
     if (seat < 4 || seat > 18)
         return -1;
     if (!pose)
@@ -57,6 +58,12 @@ static int web_proxy(unsigned seat, int character, int costume, const SmbFighter
     memcpy(remote.position, pose->position, sizeof remote.position);
     memcpy(remote.velocity, pose->velocity, sizeof remote.velocity);
     memcpy(remote.facing, pose->facing, sizeof remote.facing);
+    if (partner && pose->kind == Ft_Kind_Popo) {
+        remote.partner_active = 1;
+        remote.partner = *partner;
+        remote.partner.motion = partner->grounded ? ftCo_MS_Wait : ftCo_MS_Fall;
+        remote.partner.caps = remote.caps;
+    }
     /* Sonic's 3D homing search and other native helpers filter allies. */
     HSD_GObj *local = Player_GetEntity(0);
     if (!local)

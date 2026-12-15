@@ -76,9 +76,14 @@ async function check(name, iso, count, expected) {
     assert.deepEqual(errors, [], name)
     assert(await page.locator('#selection').isVisible(), await page.textContent('#error'))
     assert.equal(await page.locator('#roster [data-fighter]').count(), count, name)
+    await page.locator('[data-fighter="Gw"]').click()
+    assert.equal(await page.locator('#costumes button').count(), 4)
+    await page.locator('#costumes [data-costume="2"]').click()
+    assert.match(await page.textContent('#fighterName'), /Game & Watch/)
+    assert.equal(await page.textContent('#costumeName'), 'Blue')
     const warning = page.locator('#patchWarning')
-    assert.equal(await warning.isVisible(), count === 24, name)
-    if (count === 24) {
+    assert.equal(await warning.isVisible(), count === 25, name)
+    if (count === 25) {
       assert((await warning.innerText()).trim(), 'Empty patch warning')
       assert.equal(await page.locator('[data-fighter="Sn"]').count(), 0)
     } else {
@@ -115,10 +120,10 @@ async function check(name, iso, count, expected) {
   console.log(name, count, 'fighters,', downloads, 'patch requests')
 }
 try {
-  await check('retail', MELEE_ISO, 31, 1)
-  await check('missing', MELEE_ISO, 24, 1)
-  await check('tampered', MELEE_ISO, 24, 1)
-  if (AKANEIA_ISO) await check('prepatched', AKANEIA_ISO, 31, 0)
+  await check('retail', MELEE_ISO, 32, 1)
+  await check('missing', MELEE_ISO, 25, 1)
+  await check('tampered', MELEE_ISO, 25, 1)
+  if (AKANEIA_ISO) await check('prepatched', AKANEIA_ISO, 32, 0)
 } finally {
   await chrome.close()
   server.close()

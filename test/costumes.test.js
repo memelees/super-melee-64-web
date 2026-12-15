@@ -72,7 +72,7 @@ for (const file of new Set([process.env.MELEE_ISO, process.env.AKANEIA_ISO].filt
       }
       make.dispose()
     }
-    assert.equal(count, expanded ? 208 : 114)
+    assert.equal(count, expanded ? 212 : 118)
     for (const name of costumeFiles(expanded)) assert(!cache.has(name))
     await cacheCostumes(read, expanded)
     for (const name of costumeFiles(expanded)) assert(cache.has(name))

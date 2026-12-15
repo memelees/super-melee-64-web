@@ -2,7 +2,7 @@
 
 **[Start Adventure](https://memelees.github.io/super-melee-64-web/?mode=adventure)** · [Free roam](https://memelees.github.io/super-melee-64-web/?mode=brawl) · [Battle royale](https://memelees.github.io/super-melee-64-web/?mode=royale)
 
-Open the game in desktop Chrome with WebGL 2. Select your own **US Super Mario 64 ROM** and **US Melee 1.02 ISO**. The Pages build automatically adds the Akaneia roster to a clean retail import. Pick a fighter, a costume and a short tag, then choose **Start adventure**. The ROM and disc stay on your device.
+Open the game in desktop Chrome with WebGL 2. Select your own **US Super Mario 64 ROM** and **US Melee 1.02 ISO**. The Pages build automatically adds the Akaneia roster to a clean retail import. Pick one of 32 fighters, a costume and a short tag, then choose **Start adventure**. The ROM and disc stay on your device.
 
 ## Adventure
 
@@ -32,7 +32,11 @@ Walk across the bridge, run into the front doors and take the stairs to the left
 
 **Fighting.** Tap attack to jab. Tap again during the combo window to follow up. Attack while walking for a tilt or while running for a dash attack. Flick a direction and attack together for a smash. Hold the attack button to charge. For up and down tilts, hold the modifier before attacking. Jump and attack in a direction for an aerial. Press shield just before landing to shorten aerial landing lag. Higher damage makes launches stronger. Collect coins to lower your percentage.
 
-**Specials.** Press K alone, while steering, or with Q or E for the four directions. Try Fox’s blaster, Mario’s fireballs, Sonic’s homing attack, or Zelda’s down special to switch to Sheik. The compact Akaneia patch includes five Sheik colors through the retail disc. A full Akaneia disc has two more.
+**Specials.** Press K alone, while steering, or with Q or E for the four directions. Try Fox’s blaster, Mario’s fireballs, Sonic’s homing attack, or Zelda’s down special to switch to Sheik. The automatic patch includes the extra Sheik, Nana and Kirby copy colors. Mr. Game & Watch has four palettes. With the Ice Climbers, each player sees both Popo and Nana.
+
+**Melee items.** After a few seconds on the ground, look just ahead for the first drop. Stand beside it and press J or Left Shift to pick it up. Press J to use it or aim and press Left Shift to throw it. On a controller use A and RB. Walk into a Starman or mushroom to activate it. You can pick up another player’s drop too. Try swinging a Beam Sword, shooting a Ray Gun or throwing a Poké Ball.
+
+Adventure cycles through all 35 common Melee items. Each player can contribute one unclaimed drop at a time. The starting item depends on the player's slot and the rest are shuffled. Dropped equipment can return to the shared pool when it settles and the owner’s drop slot is free. For a session without drops, everyone can open [Adventure with items off](https://memelees.github.io/super-melee-64-web/?mode=adventure&items=off). This local option leaves character specials active.
 
 **Grabs.** Press Left Shift near another player. Attack to pummel, steer to throw forward or backward, or press Q or E to throw up or down. Grab a crate or a boss and press grab again to throw. To throw Bowser, grab his tail and circle the stick or WASD before releasing. Move the pointer and click **Controls** for in-game help.
 
@@ -40,9 +44,9 @@ Walk across the bridge, run into the front doors and take the stairs to the left
 
 **Water and caps.** Steer and fight underwater. Use Q to rise and E to dive. Damage also costs air. The Metal Cap lets you walk on the bottom and protects against lava. A normal lava hit deals 24% and launches you. The Vanish Cap activates the native cloak. With a Wing Cap, hold Q and jump to fly.
 
-**Updating.** Refresh every tab before joining. Earlier releases use a different multiplayer protocol. If you remembered your files before this update, select **Clear files** and open both games again for the additional Kirby archives. Your campaign save is separate.
+**Updating.** Refresh every tab before joining. Earlier releases use a different multiplayer protocol. If you remembered your files before this update, select **Clear files** and open both games again to refresh the fighter, partner and copy archives. Your campaign save is separate.
 
-**Desktop differences.** CoopDX resolves course terrain, scripted actions, bosses and enemy behavior. Native attacks reach those objects through the course interaction code. Projectile paths, timing over a network, partner positions and course collisions can differ from desktop. The renderer shows one fighter per player and simplified item effects. See the [engine and comparison results](melee/README.md). A group with a player using [native=0](https://memelees.github.io/super-melee-64-web/?mode=adventure&native=0) uses the compatibility duel while that player is active.
+**Desktop differences.** CoopDX resolves course terrain, scripted actions, bosses and enemy behavior. Native attacks reach those objects through the course interaction code. The browser samples the nearby course and runs the fighter scene on a supporting plane. Network timing, slopes, walls and moving platforms can affect a fight. Adventure uses a shared drop schedule. Item motion, attacks and pickup animations run in Melee. The browser reads models from each player's own disc and approximates some effects. See the [engine and comparison results](melee/README.md). A group with a player using [native=0](https://memelees.github.io/super-melee-64-web/?mode=adventure&native=0) uses the compatibility duel while that player is active.
 
 ## Playing together on GitHub Pages
 

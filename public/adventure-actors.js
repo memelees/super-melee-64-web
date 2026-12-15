@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { makeCopyModel } from './fighter.js'
 import { POSE, renderPose } from './moves.js'
 import { makeAdventureEffects } from './adventure-effects.js'
 
@@ -90,8 +91,7 @@ function chrome(shader) {
 
 // The geometry and atlas stay shared, including between players with the
 // same costume. Only an active power-up or fade needs separate materials.
-function fade(actor, amount, metal) {
-  const mesh = actor.model.object.children[0]
+function fade(actor, amount, metal, mesh = actor.model.object.children[0]) {
   if (actor.tinted && (actor.tinted !== mesh || actor.metal !== metal)) releaseTint(actor)
   if (amount >= 0.999 && !metal) {
     if (actor.tinted) actor.tinted.material = actor.original
@@ -131,14 +131,13 @@ function releaseTint(actor) {
   actor.tinted = actor.original = actor.translucent = null
 }
 
-function animate(actor, tick, pose, direction, speed, slot) {
+function animate(actor, tick, pose, direction, speed, state) {
   const obj = actor.model.object
   actor.shield.visible = pose === POSE.shield
   if (pose >= POSE.idle) {
     // During Melee control the last field holds the engine's exact 60 Hz
     // animation frame, including hitlag, startup and recovery.
     actor.pose = pose
-    const state = window.__sm64Pose?.(slot)
     const indexed = state && state.pose === pose && Number.isInteger(state.animation)
     actor.model.pose(indexed ? renderPose(state) : pose, indexed ? state.frame : speed, direction)
     // During wing flight the desktop engine rotates the DamageFlyTop
@@ -175,11 +174,56 @@ function animate(actor, tick, pose, direction, speed, slot) {
   }
 }
 
-export function makeAdventureActors(renderer, factories, selected, costume = 0) {
+function releaseCopy(actor) {
+  if (!actor.copy) return
+  releaseTint(actor.copy)
+  actor.copy.dispose()
+  actor.copy = null
+}
+
+function copyPower(actor, cache, hat, opacity, metal) {
+  const body = actor.model.object.children[0]
+  if (actor.hat !== hat || body !== actor.body) {
+    releaseCopy(actor)
+    actor.body = body
+    actor.hat = hat
+    if (Number.isInteger(hat)) {
+      try {
+        actor.copy = makeCopyModel(cache, hat, actor.color, body)
+      } catch {
+        // Older saved imports can be missing the optional copy archives.
+      }
+    }
+  }
+  if (actor.copy) {
+    actor.copy.pose()
+    fade(actor.copy, opacity, metal, actor.copy.mesh)
+  }
+}
+
+function releaseStar() {
+  const shape = new THREE.Shape()
+  for (let i = 0; i < 10; ++i) {
+    const angle = (i * Math.PI) / 5,
+      radius = i % 2 ? 0.51 : 1
+    shape[i ? 'lineTo' : 'moveTo'](Math.sin(angle) * radius, Math.cos(angle) * radius)
+  }
+  shape.closePath()
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.16,
+    bevelThickness: 0.04,
+    bevelSize: 0.07,
+    bevelSegments: 2,
+  })
+  const material = new THREE.MeshPhongMaterial({ color: 0xffc419, emissive: 0x8c4200 })
+  return new THREE.Mesh(geometry, material)
+}
+
+export function makeAdventureActors(renderer, factories, selected, costume = 0, cache) {
   const scene = new THREE.Scene()
   const mask = depthMask()
   scene.add(mask.mesh)
-  const effects = makeAdventureEffects(scene)
+  const effects = makeAdventureEffects(scene, cache)
   const camera = new THREE.Camera()
   const players = new Map()
   const key = new THREE.DirectionalLight(0xfff5da, 2.1)
@@ -190,17 +234,26 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
   let announced = false,
     enabled = true,
     disposed = false
-  const size = new THREE.Vector3(scale, scale, scale)
+  const size = new THREE.Vector3()
+  const orbit = new THREE.Matrix4()
+  const offset = new THREE.Vector3()
+  const origin = new THREE.Vector3()
 
   function remove(slot, actor) {
     scene.remove(actor.root)
+    releaseCopy(actor)
     releaseTint(actor)
+    if (actor.star) {
+      scene.remove(actor.star)
+      actor.star.geometry.dispose()
+      actor.star.material.dispose()
+    }
     actor.model.dispose()
     players.delete(slot)
   }
 
   function instance(slot, id, color) {
-    if (!Object.hasOwn(factories, id)) {
+    if (id !== 'Nn' && !Object.hasOwn(factories, id)) {
       id = fallback[id] || 'Mr'
       color = 0
     }
@@ -210,16 +263,62 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       actor = null
     }
     if (!actor) {
-      const model = factories[id](color, true)
+      const factory = id === 'Nn' ? factories.Pp.partner : factories[id]
+      const model = factory(color, true)
       const root = new THREE.Group()
       root.matrixAutoUpdate = false
       root.add(model.object)
       scene.add(root)
-      const shield = effects.shield(slot, root, factories[id].shield, factories[id].shieldCenter?.())
+      const shield = effects.shield(slot, root, factory.shield, factory.shieldCenter?.())
       actor = { id, color, model, root, shield }
       players.set(slot, actor)
     }
     return actor
+  }
+
+  // Only the leader occupies an SM64 player slot. Reuse its interpolated
+  // origin but apply the partner's own facing and world-space displacement.
+  function relative(actor, x, y, z) {
+    origin.setFromMatrixPosition(actor.root.matrix)
+    return offset
+      .set(x * scale, y * scale, z * scale)
+      .applyMatrix4(orbit)
+      .add(origin)
+  }
+
+  function drawPartner(actor, slot, p, opacity, metal, tick) {
+    const second = instance(slot + 16, 'Nn', actor.color)
+    second.lastSeen = tick
+    const matrix = second.root.matrix
+    matrix.makeRotationY(p.yaw).premultiply(orbit).scale(size)
+    matrix.setPosition(relative(actor, p.dx, p.dy, p.dz))
+    second.root.matrixWorldNeedsUpdate = true
+    const near = THREE.MathUtils.smoothstep(-matrix.elements[14], 175, 335)
+    second.root.visible = near > 0.005
+    second.shield.visible = p.shield
+    second.model.pose(p.animation >= 0 ? renderPose(p) : p.shield ? POSE.shield : POSE.idle, p.frame, 0)
+    fade(second, opacity * near, metal)
+  }
+
+  function drawStar(actor, spit) {
+    const distance = 7 + spit.age * 2.5
+    const { x, y, z } = relative(actor, Math.sin(spit.yaw) * distance, spit.y, Math.cos(spit.yaw) * distance)
+    const roll = spit.age * 0.35,
+      s = Math.min(1, (18 - spit.age) / 6)
+    if (
+      z > -80 ||
+      effects.local({ itemKind: 278, x, y, z, scale: [s, s, s], rotation: [0, Math.PI / 2, roll] })
+    )
+      return
+    if (!actor.star) {
+      actor.star = releaseStar()
+      scene.add(actor.star)
+    }
+    const star = actor.star
+    star.position.set(x, y, z)
+    star.rotation.z = roll
+    star.scale.setScalar(60 * s)
+    star.visible = true
   }
 
   function draw(data, depth) {
@@ -229,7 +328,12 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       count = data[18]
     if (count < 0 || count > 16 || data.length !== header + count * stride) return
     renderer.setClearColor(0, 0)
-    for (const actor of players.values()) actor.root.visible = false
+    for (const actor of players.values()) {
+      actor.root.visible = false
+      if (actor.star) actor.star.visible = false
+    }
+    const view = window.__sm64Camera
+    if (view?.length === 16) orbit.fromArray(view).setPosition(0, 0, 0)
     let localVisible = false
     if (count > 0) {
       mask.update(depth)
@@ -244,7 +348,8 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       const slot = data[p],
         depth = -data[p + 22],
         near = slot ? THREE.MathUtils.smoothstep(depth, 175, 335) : 1,
-        opacity = data[p + 6] * fadeAmount * near
+        state = window.__sm64Pose?.(slot),
+        opacity = Math.min(data[p + 6], state?.capFlags & 2 ? 0.4 : 1) * fadeAmount * near
       if (opacity <= 0.005) continue
       let id = String.fromCharCode(data[p + 1], data[p + 2])
       let color = data[p + 3]
@@ -252,13 +357,24 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
         id = slot ? 'Mr' : selected
         color = slot ? 0 : costume
       }
+      if (id === 'Nn') id = 'Pp'
       const actor = instance(slot, id, color)
+      const metal = !!(data[19] & (1 << slot) || state?.capFlags & 1)
+      const multiplier = state?.itemScale
+      size.setScalar(scale * (multiplier >= 0.4 && multiplier <= 2.5 ? multiplier : 1))
       actor.lastSeen = tick
       actor.root.visible = true
       actor.root.matrix.fromArray(data, p + 8).scale(size)
       actor.root.matrixWorldNeedsUpdate = true
-      animate(actor, tick, data[p + 4], data[p + 5], data[p + 7], slot)
-      fade(actor, opacity, !!(data[19] & (1 << slot)))
+      animate(actor, tick, data[p + 4], data[p + 5], data[p + 7], state)
+      fade(actor, opacity, metal)
+      if (actor.id === 'Gw') actor.model.parts?.(state?.hiddenParts)
+      if (actor.id === 'Kb') copyPower(actor, cache, state?.hat, opacity, metal)
+      if (view?.length === 16) {
+        if (actor.id === 'Pp' && state?.partner && factories.Pp.partner)
+          drawPartner(actor, slot, state.partner, opacity, metal, tick)
+        if (actor.id === 'De') actor.spit = state?.spit
+      }
       // During a join the engine can create the player before the initial
       // Lakitu camera cuts to them. Wait for its first in-front pose.
       if (!slot && data[p + 22] < -5 && opacity > 0.1) localVisible = true
@@ -268,6 +384,9 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
 
     if (count) {
       effects.draw(players, tick)
+      if (view?.length === 16)
+        for (const actor of players.values())
+          if (actor.root.visible && actor.spit) drawStar(actor, actor.spit)
       renderer.render(scene, camera)
     } else renderer.clear()
     if (!announced && localVisible) {

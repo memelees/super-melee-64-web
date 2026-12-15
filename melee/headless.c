@@ -11,6 +11,9 @@
 #include <melee/ft/ftcommon.h>
 #include <melee/ft/kinds/ftCommon/ftCo_Fall.h>
 #include <melee/gm/types.h>
+#include <melee/gr/ground.h>
+#include <melee/gr/types.h>
+#include <melee/if/ifstatus.h>
 #include <melee/pl/player.h>
 #include <melee/mp/mpcoll.h>
 #include <sysdolphin/baselib/gobj.h>
@@ -108,8 +111,11 @@ void pc_log_line(const char *fmt, ...) {
     fputc(10, stderr);
 }
 int m3d_lab_count(void) { return 1; }
+// Match the desktop spawn at the castle entrance during the pre-roll.
+// The local plane is at 0 instead of 26, so the ten-unit drop begins at 10.
+// Nana's follow behavior uses this position even after the first warp.
 int m3d_lab_spawn(int slot, void *p) {
-    *(Vec3 *)p = (Vec3){0, 2, 0};
+    *(Vec3 *)p = (Vec3){-132.8f, 10, 511.4f};
     return 1;
 }
 float m3d_RoomInputYaw(int slot, float fallback) { return cam; }
@@ -120,7 +126,9 @@ void m3d_lab_setup(StartMeleeData *s) {
     s->players[0].slot = 0;
     s->players[0].ckind = who;
     s->players[0].color = outfit;
-    s->rules.x2_6 = 0;
+    // Damage digit shake shares the fighter RNG. Keep the native status
+    // callbacks running even though the browser draws the percentages.
+    s->rules.x2_6 = 1;
     fprintf(stderr, "Battle setup %d costume %d stage %d\n", who, outfit, s->rules.stkind);
 }
 void m3d_lab_tick(void) { ticks++; }
@@ -168,6 +176,10 @@ int battleInit(int character, int costume) {
     const int warmup = 179;
     for (int i = 0; i < 360 && ticks < warmup; i++)
         advance();
+    // The stock stage callback is absent. Give mobile articles the same
+    // 400-unit margin past the supporting plane that imported maps use.
+    stage_info.blast_zone.left = -1024 - 400;
+    stage_info.blast_zone.right = 1024 + 400;
     return ticks >= warmup && Player_GetEntity(0) && m3d_StageIs3D();
 }
 float *battleBuffer(void) { return buffer; }
@@ -177,6 +189,39 @@ float *battleBuffer(void) { return buffer; }
 extern Item *browser_item(unsigned, unsigned *, float *, float *);
 static int source[2], previousMotion[2], previousMask[2];
 static unsigned next;
+
+// The network checks the defender's hurt volumes before the catcher gets a
+// reply. Preserve the final common grab frame through the first four course
+// ticks of idle, so a slightly late confirmation can still enter CatchPull.
+typedef struct {
+    unsigned spawn, serial, motion;
+    int at;
+    float frame;
+    HSD_GObjEvent grab;
+    void (*grabbed)(HSD_GObj *, HSD_GObj *);
+} RecentCatch;
+static RecentCatch recentCatch[2];
+
+static void recordCatch(Fighter *f, int n) {
+    RecentCatch *c = &recentCatch[n];
+    if (f->motion_id == ftCo_MS_Wait && f->ground_or_air == GA_Ground)
+        return;
+    if ((f->motion_id != ftCo_MS_Catch && f->motion_id != ftCo_MS_CatchDash) ||
+        !f->x221E_b6 || !f->grab_cb || !f->grabbed_cb ||
+        f->kind == Ft_Kind_Link || f->kind == Ft_Kind_CLink || f->kind == Ft_Kind_Samus) {
+        // Never resume another move or a tether after its item has gone.
+        c->serial = 0;
+        return;
+    }
+    for (int i = 0; i < 4; ++i)
+        if (f->x914[i].state && f->x914[i].element == HitElement_Catch)
+            *c = (RecentCatch){f->x8_spawnNum, source[n], f->motion_id, ticks,
+                               f->cur_anim_frame, f->grab_cb, f->grabbed_cb};
+    if (c->serial && c->serial == source[n]) {
+        c->at = ticks;
+        c->frame = f->cur_anim_frame;
+    }
+}
 
 static void hit(float *a, Vec3 p, HitCapsule *h, unsigned serial, int flags, float scale, int slot,
                 int owner) {
@@ -222,6 +267,7 @@ static void combat(float *a, Vec3 p, Fighter *fp) {
             source[n] = 1 + (next++ % 32767);
         previousMotion[n] = f->motion_id;
         previousMask[n] = mask;
+        recordCatch(f, n);
         int m = f->motion_id,
             down = m == ftCo_MS_AttackLw3 || m == ftCo_MS_AttackLw4 || m == ftCo_MS_AttackAirLw;
         int flags = (down ? 2 : 0) | ((m >= ftCo_MS_AttackS4Hi && m <= ftCo_MS_AttackLw4) ? 32 : 0);
@@ -281,6 +327,8 @@ static void shift(HSD_GObj *obj, Vec3 d) {
 #include "environment.inc.c"
 #include "proxies.inc.c"
 #include "netplay.inc.c"
+#include "items.inc.c"
+#include "companion.inc.c"
 
 // Recenter the supporting plane in Melee coordinates. Move contacts and
 // items by exactly the same delta so this never creates a long attack sweep.
@@ -288,7 +336,9 @@ static void shift(HSD_GObj *obj, Vec3 d) {
 static void alignCourse(float *a, HSD_GObj *obj) {
     Fighter *fp = obj->user_data;
     Vec3 pos = fp->cur_pos;
-    int recenter = fabsf(pos.x) > 40 || fabsf(pos.z) > 40;
+    // Keep the same frame of reference for attached articles and their
+    // cached bone transforms until halfway to the edge of the plane.
+    int recenter = fabsf(pos.x) > 512 || fabsf(pos.z) > 512;
     float y = a[9] && fp->ground_or_air == 0 ? pos.y : fminf(250, a[8]);
     float rise = !a[13] && fabsf(y - pos.y) > .015f ? y - pos.y : 0;
     if (pos.y < 0 && pos.y > -15 && y == 0)
@@ -348,6 +398,7 @@ void battleStep(float *a) {
     pad.stickY = a[5] * 80;
     if (a[0]) {
         smb_embed_grab_cancel_all();
+        memset(recentCatch, 0, sizeof recentCatch);
         m3d_ExitLocal(fp);
         fp->input_disabled = false;
         fp->is_sleeping = false;

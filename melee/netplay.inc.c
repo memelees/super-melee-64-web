@@ -101,15 +101,51 @@ int battleSync(int op, unsigned slot, unsigned id, unsigned count) {
         SmbFighterState state={.kind=(unsigned)net[1],.grounded=!!net[6],.percent=net[4],
             .position={p.x+net[7],p.y+net[8],p.z+net[9]},
             .facing={sinf(net[5]),0,cosf(net[5])},.caps=(unsigned)net[10]};
-        return web_proxy(seat,(int)net[0],0,&state);
+        SmbFighterState partner = {0};
+        int paired = state.kind == Ft_Kind_Popo && net[12] == 1;
+        if (paired) {
+            for (int i=13;i<=18;i++) if (!isfinite(net[i]) || fabsf(net[i])>5000) return -1;
+            if (net[18]<0 || net[18]>999) return -1;
+            partner.kind = Ft_Kind_Nana;
+            partner.grounded = !!net[17];
+            partner.percent = net[18];
+            for (int i=0;i<3;i++) partner.position[i] = state.position[i] + net[13+i];
+            partner.facing[0] = sinf(net[16]);
+            partner.facing[2] = cosf(net[16]);
+        }
+        return web_proxy(seat,(int)net[0],0,&state,paired ? &partner : NULL);
     }
     if(op==2) {
         smb_embed_net_hits(slot,NULL,0);
-        return web_proxy(seat,0,0,NULL);
+        return web_proxy(seat,0,0,NULL,NULL);
     }
     if(op==3) return receiveAttacks(slot,count,fp);
     if(!id) return -1;
-    if(op==4) return smb_embed_grab_begin(id,0,count,seat,0);
+    if (op == 4) {
+        int rc = smb_embed_grab_begin(id,0,count,seat,0);
+        if (rc != -3 || count > 1) return rc;
+        RecentCatch *c = &recentCatch[count];
+        HSD_GObj *catcher = Player_GetEntityAtIndex(0,count);
+        if (!catcher || !c->serial || c->serial != (id & 65535) || ticks - c->at > 8) return rc;
+        Fighter *f = catcher->user_data;
+        if (f->x8_spawnNum != c->spawn || f->motion_id != ftCo_MS_Wait ||
+            f->x221E_b6 || f->is_sleeping || f->grab_cb != c->grab || f->grabbed_cb != c->grabbed)
+            return rc;
+
+        // CatchPull inspects the originating motion and frame. Reuse the
+        // fighter's own callbacks and roll back if the victim is unavailable.
+        float waitFrame = f->cur_anim_frame;
+        f->x221E_b6 = true;
+        f->motion_id = c->motion;
+        f->cur_anim_frame = c->frame;
+        rc = smb_embed_grab_begin(id,0,count,seat,0);
+        if (rc) {
+            f->x221E_b6 = false;
+            f->motion_id = ftCo_MS_Wait;
+            f->cur_anim_frame = waitFrame;
+        } else c->serial = 0;
+        return rc;
+    }
     if(op==5) return smb_embed_grab_mash(id,count,net[0],net[1]);
     if(op==6) return sendHeld(id,p);
     if(op==7) return showHeld(id,seat,p);

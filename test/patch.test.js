@@ -46,7 +46,8 @@ test('wrong source bytes, corrupt sections and invalid downloads never form an o
 const { MELEE_ISO, AKANEIA_ISO } = process.env
 test('the overlay includes native fighter archives without duplicating retail entries', () => {
   assert.equal(new Set(overlayNames).size, overlayNames.length)
-  for (const name of ['PlCo.dat', 'MxDt.dat']) assert(overlayNames.includes(name))
+  for (const name of ['PlCo.dat', 'MxDt.dat', 'PlNnGr.dat', 'PlSkBk.dat', 'PlKbLaCpFc.dat'])
+    assert(overlayNames.includes(name))
   for (const id of ['Wf', 'Dd', 'Lz', 'Lc', 'Sn', 'De', 'Ts']) {
     assert(overlayNames.includes('Ef' + id + 'Data.dat'))
     assert(overlayNames.includes('Pl' + id + '.dat'))

@@ -677,6 +677,16 @@ export function controller(id, factory, data, play = () => {}, battle, costume =
       m.animation = undefined
       m.nativeEffects = []
     }
+    if (active && native && battle?._battlePickup && m.nativeScene === battle) {
+      try {
+        duel.prepareItems?.(m, battle, view, c)
+      } catch (error) {
+        console.warn('Melee item data unavailable. Reopen both game files.', error.message)
+        battle.networkFailed = true
+        m.nativeScene = m.drop = m.request = undefined
+        m.nativeEffects = []
+      }
+    }
     let frozen = m.hitlag > 0
     if (frozen) {
       m.hitlag--

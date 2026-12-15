@@ -99,15 +99,22 @@ unsigned smb_native_added_motion_count(unsigned kind) {
 }
 """)
 
+# Preserve the desktop HUD callbacks, including for actors added after scene
+# setup. Damage digit shake consumes the same random stream as idle actions.
+file = root / "melee/if/ifstatus.c"
+file.write_text(once(file.read_text(),
+                     "(m3d_room_enabled() || (s32) ifStatus_804D6D60 > arg0)",
+                     "(arg0 >= 0 && arg0 < GM_MAX_PLAYERS)"))
+
 # Keep the desktop actor creation, release, targeting and hurt-state logic.
-# The browser already renders remote shields, HUD, items, animation and audio.
+# The browser already renders remote shields, items, animation and audio.
 source = (smb / "melee_remote.inc").read_text()
 for token in ('#include "melee_remote_shield.inc"',
               'static void smb_native_remote_articles(unsigned,const SmbItem*,unsigned);',
               'smb_native_remote_articles(seat,NULL,0);',
-              'smb_native_clear_npc_items(seat);ifStatus_802F6788(seat);',
+              'smb_native_clear_npc_items(seat);',
               'smb_native_expect_costume(seat,Player_GetCostumeId(seat));',
-              'ifStatus_802F6508(seat);', 'lbAudioAx_8002785C();'):
+              'lbAudioAx_8002785C();'):
     if token not in source:
         raise RuntimeError(f"Unexpected desktop actor source: {token}")
     source = source.replace(token, "")
@@ -122,11 +129,13 @@ source = source.replace(anchor, '''#include <melee/ft/kinds/ftCommon/ftCo_Fall.h
 /* Super Melee 64 ends a capture when the fighter links clear. The owner
  * resumes in Fall. Skip the detached proxy's star accessory and its local
  * flight, leaving damage and action timing to Dedede's original script. */
+extern void web_spit_release(Fighter*, Fighter*);
 static void web_star_spit(HSD_GObj* victim, HSD_GObj* catcher)
 {
     if (!victim || !catcher || victim == catcher ||
         ((Fighter*)catcher->user_data)->kind != 38)
         m3d_vm_fail("Invalid star spit participants");
+    web_spit_release(victim->user_data, catcher->user_data);
     ftCo_Fall_Enter(victim);
 }
 ''' + anchor)

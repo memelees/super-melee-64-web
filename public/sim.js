@@ -29,6 +29,7 @@ export const FIGHTERS = [
   'Pc',
   'Gn',
   'Pp',
+  'Gw',
 ]
 export const EXTRA = ['Wf', 'Dd', 'Lz', 'Lc', 'Sn', 'De', 'Ts']
 export const WORLD_CAPACITY = 32
@@ -66,7 +67,8 @@ export const PROFILES = {
   Fe: [8.52, 8.49, 10.68, 1.02, 'All-rounder'],
   Pc: [8.73, 8.36, 10.78, 1.18, 'Lightest fighter'],
   Gn: [8.03, 8.17, 10.34, 0.93, 'Heavyweight'],
-  Pp: [8.12, 7.95, 11.04, 1.01, 'Solo climber'],
+  Pp: [8.12, 7.95, 11.04, 1.01, 'Climbing duo'],
+  Gw: [8.12, 8.38, 10.9, 1.14, 'Lightweight'],
   Wf: [9.27, 8.38, 10.79, 1.04, 'Fast runner'],
   Dd: [8.85, 8.9, 10.75, 0.99, 'Nimble runner'],
   Lz: [9.07, 8.9, 10.64, 0.92, 'Heavyweight'],

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { itemModels } from './item-models.js'
 
 // Procedural depth-tested overlays. All projectiles in the same family use
 // the same geometry. Each primitive is baked into a single colored mesh.
@@ -158,13 +159,15 @@ function bubble(color) {
   })
 }
 
-export function makeAdventureEffects(scene) {
+export function makeAdventureEffects(scene, cache) {
+  const models = itemModels(scene, cache)
   const sphere = new THREE.SphereGeometry(1, 32, 18)
   const shields = shieldColors.map(bubble)
   const surface = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
   const items = new Map(),
     pool = []
-  const matrix = new THREE.Matrix4(),
+  const cameraSpace = new THREE.Matrix4(),
+    matrix = new THREE.Matrix4(),
     direction = new THREE.Vector3()
   let count = 0
   function shield(slot, root, radius, center) {
@@ -179,6 +182,7 @@ export function makeAdventureEffects(scene) {
   function draw(players, tick) {
     for (let i = 0; i < count; i++) pool[i].visible = false
     count = 0
+    models.begin()
     const view = window.__sm64Camera
     if (!view || view.length !== 16 || typeof window.__sm64Effects !== 'function') return
     matrix.fromArray(view)
@@ -187,6 +191,7 @@ export function makeAdventureEffects(scene) {
       if (!effects) continue
       for (const effect of effects) {
         if (count >= 128) return
+        if (effect.itemKind != null && models.draw(effect, matrix)) continue
         const { kind, x, y, z, radius, vx = 0, vy = 0, vz = 0 } = effect
         if (!kinds.has(kind) || !Number.isFinite(x + y + z + radius + vx + vy + vz) || radius <= 0) continue
         if (!items.has(kind)) items.set(kind, shape(kind))
@@ -221,7 +226,9 @@ export function makeAdventureEffects(scene) {
   return {
     shield,
     draw,
+    local: (effect) => models.draw(effect, cameraSpace),
     dispose() {
+      models.dispose()
       sphere.dispose()
       for (const mat of shields) mat.dispose()
       for (const geometry of items.values()) geometry.dispose()

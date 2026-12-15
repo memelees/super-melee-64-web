@@ -1218,11 +1218,19 @@ kbd {
   }
 }
 
-#roster .random {
-  font: var(--display);
-  font-size: 32px;
-  color: white;
+#lookRow .random {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 900;
+  color: #f6f8ff;
+  border: 1px solid #7589b4;
+  border-radius: 4px;
+  padding: 2px 8px;
   background: linear-gradient(140deg, #204c8f, #192c59);
+}
+#lookRow .random:hover {
+  border-color: #ffe277;
 }
 #summary:hover {
   color: #0072f6;

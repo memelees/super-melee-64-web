@@ -37,7 +37,7 @@ export function startAdventure({
   frame.tabIndex = -1
   frame.allow = 'autoplay'
   const loading = document.getElementById('loading')
-  const actors = makeAdventureActors(renderer, factories, fighter, costume)
+  const actors = makeAdventureActors(renderer, factories, fighter, costume, cache)
   function setFighter(id, color) {
     fighter = id
     costume = color

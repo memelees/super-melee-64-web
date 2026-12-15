@@ -10,9 +10,16 @@ export const overlayNames = [
   ...fighters.map((id) => 'Ef' + id + 'Data.dat'),
   ...fighters.flatMap((id) => ['', 'Nr', 'AJ'].map((suffix) => 'Pl' + id + suffix + '.dat')),
   ...costumeFiles(true).filter((name) => !stockColors.has(name)),
+  // The same release windows contain the partners, transformations
+  // and copied bodies paired with Akaneia's additional colors.
+  'PlNnGr.dat',
+  'PlNnBu.dat',
+  'PlSkBk.dat',
+  'PlSkYe.dat',
+  ...['La', 'Br'].flatMap((c) => ['Dk', 'Fc', 'Gw', 'Mt', 'Pr'].map((f) => 'PlKb' + c + 'Cp' + f + '.dat')),
 ]
-export const overlayLength = 59803432
-export const overlaySHA256 = 'f2ab6951f8718a0e0e697538a3e64d78767c08e0d1e03297672e18fe9041e243'
+export const overlayLength = 62863780
+export const overlaySHA256 = 'd5dc22a8731140ecdf4eb078a4e797694b03e59a76fb4b8a29bab2088fc69e85'
 const retailTableSHA256 = 'ef099ee0edf64189544d36fe8e4be2293282d595eef27715df8aacb95fc6d4d7'
 
 export async function checksum(bytes) {

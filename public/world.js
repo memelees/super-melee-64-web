@@ -174,8 +174,18 @@ export function makeMenu(canvas) {
       if (!factory) return
       hero = factory()
       turn =
-        { Ms: -1, Fe: -1, Cl: -0.35, Lk: -0.35, Mt: -0.35, Kb: 0.85, Gn: 0.85, Ca: 1.05, Pr: 1.05 }[id] ??
-        0.35
+        {
+          Gw: Math.PI / 2,
+          Ms: -1,
+          Fe: -1,
+          Cl: -0.35,
+          Lk: -0.35,
+          Mt: -0.35,
+          Kb: 0.85,
+          Gn: 0.85,
+          Ca: 1.05,
+          Pr: 1.05,
+        }[id] ?? 0.35
       preview.add(hero.object)
     },
     draw(t) {

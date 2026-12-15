@@ -1,7 +1,7 @@
 // HSD reader for the selected disc. Each model is shared between players,
 // while the skeleton and the playback clock are unique to each instance.
 import * as THREE from 'three'
-import { costumes } from './costumes.js'
+import { costumes, cacheCopies } from './costumes.js'
 import { POSE, makeMoves, ANIMATION } from './moves.js'
 
 export const roster = [
@@ -28,7 +28,8 @@ export const roster = [
   { id: 'Fe', name: 'Roy' },
   { id: 'Pc', name: 'Pichu' },
   { id: 'Gn', name: 'Ganondorf' },
-  { id: 'Pp', name: 'Popo' },
+  { id: 'Pp', name: 'Ice Climbers' },
+  { id: 'Gw', name: 'Mr. Game & Watch' },
 ]
 
 export const extraRoster = [
@@ -47,7 +48,7 @@ function check(ok) {
 
 // Offsets in DATs are relative to the end of their 32-byte header.
 // An AJ file is a sequence of these archives aligned on 32-byte boundaries.
-function archive(bytes, start = 0) {
+export function archive(bytes, start = 0) {
   const header = new DataView(bytes.buffer, bytes.byteOffset + start, 32)
   const size = header.getUint32(0)
   check(size >= 40 && size <= bytes.length - start)
@@ -66,8 +67,7 @@ function archive(bytes, start = 0) {
 
 // The first visibility table contains the high-detail meshes, grouped by
 // variant (e.g. normal and alternate equipment). Exclude the duplicate LOD.
-function visibleParts({ u, b, root }, id, index, propGroup = -1) {
-  const desc = u(root + 8)
+function visibleParts({ u, b, root }, id, index, propGroup = -1, desc = u(root + 8)) {
   // Only costumes with a different set of props need another visibility
   // table. Some Akaneia outfits reuse a retail accessory slot.
   const visibility =
@@ -100,7 +100,7 @@ function visibleParts({ u, b, root }, id, index, propGroup = -1) {
   return visible
 }
 
-function readJoints({ root, u, f }, accessory) {
+export function readJoints({ root, u, f }, accessory) {
   const joints = []
   const lookup = new Map()
   function branch(offset, parent) {
@@ -163,8 +163,9 @@ function rgb5a3(c) {
 
 // GX stores pixels in tiles. A CMPR tile has four blocks, each with two
 // endpoint colours and a 2-bit selector per pixel.
-function readTexture({ b, u, h, f }, t, base = true) {
-  const image = u(t + 76)
+function readTexture(dat, t, base = true) {
+  const { b, u, h, f } = dat
+  const image = dat.images?.get(t) || u(t + 76)
   const width = h(image + 4),
     height = h(image + 6),
     format = u(image + 8)
@@ -191,6 +192,27 @@ function readTexture({ b, u, h, f }, t, base = true) {
               put(x + (block & 1) * 4 + i, y + (block >> 1) * 4 + j, color)
             }
         }
+      }
+  } else if (format === 6) {
+    // GX RGBA8 stores separate AR and GB planes for each 4x4 tile.
+    for (let y = 0; y < height; y += 4)
+      for (let x = 0; x < width; x += 4, p += 64) {
+        for (let j = 0; j < 16; j++) {
+          const k = p + j * 2
+          put(x + (j & 3), y + (j >> 2), [b[k + 1], b[k + 32], b[k + 33], b[k]])
+        }
+      }
+  } else if (format === 1 || format === 2) {
+    // I8 and IA4 are used by the glows on items such as the Star Rod.
+    for (let y = 0; y < height; y += 4)
+      for (let x = 0; x < width; x += 8) {
+        for (let j = 0; j < 4; j++)
+          for (let i = 0; i < 8; i++) {
+            const raw = b[p++]
+            const intensity = format === 1 ? raw : (raw & 15) * 17
+            const alpha = format === 1 ? raw : (raw >> 4) * 17
+            put(x + i, y + j, [intensity, intensity, intensity, alpha])
+          }
       }
   } else if (format === 3) {
     for (let y = 0; y < height; y += 4)
@@ -227,7 +249,16 @@ function readTexture({ b, u, h, f }, t, base = true) {
           }
       }
   }
+  // Kirby's Game & Watch body uses I4 for black-and-white shading.
+  // Here black means opaque ink, unlike the usual intensity alpha mask.
+  if (format === 0 && dat.ink) for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255
   const decal = u(t + 4)
+  const flags = decal && u(decal + 64)
+  const overlay = flags === 0x10010 || (dat.item && (flags === 0x110010 || flags === 0x180010))
+  // Subtractive intensity decals (turnip faces) mask the underlying color.
+  if (dat.item && !base && (u(t + 64) & 0xf0000) === 0x80000) {
+    for (let i = 0; i < pixels.length; i += 4) pixels[i] = pixels[i + 1] = pixels[i + 2] = 0
+  }
   // A decal has its own UV set. Reflection maps use generated coordinates.
   return {
     pixels,
@@ -239,7 +270,7 @@ function readTexture({ b, u, h, f }, t, base = true) {
     scaleT: b[t + 61] / f(t + 32),
     offsetS: f(t + 40),
     offsetT: f(t + 44),
-    decal: base && decal && u(decal + 64) === 0x10010 ? readTexture({ b, u, h, f }, decal, false) : null,
+    decal: base && overlay ? readTexture(dat, decal, false) : null,
   }
 }
 
@@ -334,14 +365,31 @@ function lightShader(shader) {
     )
 }
 
-function drawGroups(dat, parts, { joints, lookup }) {
+// GX stores the vertex tints on e.g. blaster shots as packed RGBA6. The
+// remaining item meshes also use RGBA4, RGB565 and byte color components.
+function vertexColor({ b, h }, address, kind) {
+  if (kind === 0) return rgb565(h(address))
+  if (kind === 3) {
+    const c = h(address)
+    return [c >> 12, (c >> 8) & 15, (c >> 4) & 15, c & 15].map((v) => v * 17)
+  }
+  if (kind === 4) {
+    const c = (h(address) << 8) | b[address + 2]
+    return [c >> 18, (c >> 12) & 63, (c >> 6) & 63, c & 63].map((v) => (v * 255) / 63)
+  }
+  return [b[address], b[address + 1], b[address + 2], kind === 5 ? b[address + 3] : 255]
+}
+
+export function drawGroups(dat, parts, { joints, lookup }) {
   const { b, u, h, f } = dat
   const positions = [],
     normals = [],
     uv = [],
     decalUV = [],
     weights = [],
-    boneIds = []
+    boneIds = [],
+    colors = []
+  const tint = new THREE.Color()
   const groups = new Map()
   let index = 0
   for (let bone = 0; bone < joints.length; bone++) {
@@ -353,11 +401,21 @@ function drawGroups(dat, parts, { joints, lookup }) {
       // Optional highlights use generated reflection coordinates.
       if (t && u(t + 64) & 15) t = 0
       const surface = u(material + 12)
-      const color = t || !surface ? 0xffffff : u(surface + 4) >>> 8
-      const opacity = surface ? f(surface + 12) : 1
+      const flags = dat.item ? u(material + 4) : 0
+      const textureFlags = dat.item && t ? u(t + 64) : 0
+      const painted = !!(flags & 2)
+      const color = t || !surface || painted ? 0xffffff : u(surface + 4) >>> 8
+      const opacity = painted || (textureFlags & 0xf00000) === 0x200000 ? 1 : surface ? f(surface + 12) : 1
+      // Some translucent layers use source alpha plus destination color
+      // (the halo of a blaster shot) rather than ordinary alpha compositing.
+      const pe = dat.item && u(material + 20)
+      const additive = pe && b[pe + 4] === 1 && b[pe + 5] === 4 && b[pe + 6] === 1
+      const blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending
+      const transparent = opacity < 1 || !!(flags & 0x40000000) || !!additive
+      const style = [opacity, transparent, blending].join(',')
       const key = t
-        ? [u(u(t + 76)), u(t + 52), u(t + 56), h(t + 60), f(t + 40), f(t + 44), u(t + 4), opacity].join(',')
-        : 'solid' + color + ',' + opacity
+        ? [u(u(t + 76)), u(t + 52), u(t + 56), h(t + 60), f(t + 40), f(t + 44), u(t + 4), style].join(',')
+        : 'solid' + color + ',' + style
       if (!groups.has(key)) {
         check(groups.size < 96)
         const tile = t
@@ -373,7 +431,7 @@ function drawGroups(dat, parts, { joints, lookup }) {
               wrapS: 0,
               wrapT: 0,
             }
-        groups.set(key, { tile, opacity, indices: [] })
+        groups.set(key, { tile, style, options: { opacity, transparent, blending }, indices: [] })
       }
       const { indices, tile } = groups.get(key)
       let count = 0
@@ -426,6 +484,7 @@ function drawGroups(dat, parts, { joints, lookup }) {
           check(base + n <= 100000)
           for (let i = 0; i < n; i++) {
             let set = sets[0],
+              rgba,
               s = 0,
               v = 0,
               s2 = 0,
@@ -436,6 +495,7 @@ function drawGroups(dat, parts, { joints, lookup }) {
               if (!a.type) continue
               if (a.type === 1) {
                 if (a.attr === 0) set = sets[b[p] / 3]
+                if (painted && a.attr === 11) rgba = vertexColor(dat, p, a.kind)
                 p += a.attr === 11 ? [2, 3, 4, 2, 3, 4][a.kind] : 1
                 continue
               }
@@ -449,7 +509,9 @@ function drawGroups(dat, parts, { joints, lookup }) {
                 return f(addr + 4 * j)
               }
               if (a.attr === 9) pos.set(component(0), component(1), component(2))
-              if (a.attr === 10) normal.set(component(0), component(1), component(2))
+              if (painted && a.attr === 11) rgba = vertexColor(dat, addr, a.kind)
+              if (a.attr === 10 || (dat.item && a.attr === 25))
+                normal.set(component(0), component(1), component(2))
               if (a.attr === 14) {
                 s2 = component(0)
                 v2 = component(1)
@@ -467,6 +529,16 @@ function drawGroups(dat, parts, { joints, lookup }) {
               normal.transformDirection(bind)
             }
             positions.push(pos.x, pos.y, pos.z)
+            dat.vertexParts?.push(index - 1)
+            if (dat.item) {
+              if (rgba) {
+                tint.setRGB(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, THREE.SRGBColorSpace)
+                colors.push(tint.r, tint.g, tint.b, rgba[3] / 255)
+              } else if ((textureFlags & 0xf0000) === 0x40000 && surface) {
+                tint.setHex(u(surface + 4) >>> 8)
+                colors.push(tint.r, tint.g, tint.b, 1)
+              } else colors.push(1, 1, 1, 1)
+            }
             normals.push(normal.x, normal.y, normal.z)
             uv.push(
               (s - tile.offsetS) * tile.scaleS,
@@ -502,9 +574,9 @@ function drawGroups(dat, parts, { joints, lookup }) {
   const rect = new Float32Array(uv.length * 2)
   const decalRect = new Float32Array(uv.length * 2)
   const wrapMode = new Uint8Array(uv.length)
-  for (const { tile, opacity, indices: points } of tiles) {
-    if (!batches.has(opacity)) batches.set(opacity, [])
-    const batch = batches.get(opacity)
+  for (const { tile, style, options, indices: points } of tiles) {
+    if (!batches.has(style)) batches.set(style, { options, batch: [] })
+    const { batch } = batches.get(style)
     for (const n of points) {
       batch.push(n)
       rect.set(tile.rect, n * 4)
@@ -513,12 +585,12 @@ function drawGroups(dat, parts, { joints, lookup }) {
       wrapMode[n * 2 + 1] = tile.wrapT
     }
   }
-  for (const [opacity, batch] of batches) {
+  for (const { options, batch } of batches.values()) {
     const mat = new THREE.MeshBasicMaterial({
       map,
-      opacity,
+      ...options,
       alphaTest: 0.3,
-      transparent: opacity < 1,
+      vertexColors: !!dat.item,
       side: THREE.DoubleSide,
       toneMapped: false,
     })
@@ -536,6 +608,7 @@ function drawGroups(dat, parts, { joints, lookup }) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  if (dat.item) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4))
   geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(boneIds, 4))
   geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4))
   return { geometry, materials }
@@ -543,12 +616,14 @@ function drawGroups(dat, parts, { joints, lookup }) {
 
 // FigaTree streams are little-endian inside a big-endian archive. Each run
 // header packs a 4-bit interpolation mode and a variable-length repeat count.
-function readCurve({ view, b, h, u }, track) {
-  let p = u(track + 8),
-    time = -view.getInt16(track + 2)
-  const end = p + h(track)
-  const quant = b[track + 5],
-    derivative = b[track + 6],
+export function readCurve({ view, b, h, u }, track, linked = false) {
+  // Items store the same stream in linked HSD_FObjDesc records. Fighter
+  // FigaTrees use smaller headers with 16-bit lengths and start frames.
+  let p = u(track + (linked ? 16 : 8)),
+    time = -(linked ? view.getFloat32(track + 8) : view.getInt16(track + 2))
+  const end = p + (linked ? u(track + 4) : h(track))
+  const quant = b[track + (linked ? 13 : 5)],
+    derivative = b[track + (linked ? 14 : 6)],
     keys = []
   check(end <= b.length)
   function packed() {
@@ -599,7 +674,7 @@ function readCurve({ view, b, h, u }, track) {
   return keys
 }
 
-function sample(keys, frame) {
+export function sample(keys, frame) {
   let i = 0
   while (i + 1 < keys.length && keys[i + 1].time <= frame) i++
   const a = keys[i],
@@ -643,7 +718,7 @@ const clips = {
   ThrowLw: 'throwDown',
 }
 
-function readAnimations(bytes, joints, id, metadata) {
+function readAnimations(bytes, joints, id, metadata, leader) {
   const bank = new Map(),
     byName = new Map()
   const actions = new Map()
@@ -675,6 +750,32 @@ function readAnimations(bytes, joints, id, metadata) {
     }
     if (!action || actions.has(action)) continue
     actions.set(action, entry)
+  }
+  if (leader) {
+    // Nana shares her leader's normal actions. Her own AJ archive
+    // supplies only the eight partner side and up special clips.
+    const clips = new Map(leader.byName)
+    const special = new Map()
+    const table = metadata.u(metadata.root + 12)
+    for (let index = 313; index <= 320; index++) {
+      const offset = metadata.u(table + index * 24 + 4)
+      const entry = bank.get(offset)
+      check(entry)
+      const clip = 'Nana' + entry.clip
+      clips.set(clip, entry)
+      special.set(index, { clip, index, duration: entry.duration })
+    }
+    return {
+      ...leader,
+      byName: clips,
+      animation: (index) => special.get(index) || leader.animation(index),
+      sample(action, direction, frame) {
+        const motion = special.get(action - ANIMATION)
+        return motion
+          ? { motion, frame: Math.max(0, Math.min(motion.duration, frame)) }
+          : leader.sample(action, direction, frame)
+      },
+    }
   }
   check(actions.size === 21)
   const native = makeMoves(metadata, bank, id)
@@ -730,6 +831,7 @@ const contactFrames = {
   Fe: [6.5, 13, 10, 9, 10, 15, 7, 16, 6],
   Pc: [2.5, 16, 10, 7, 5, 10, 14, 8, 11],
   Gn: [4, 15.5, 75, 11, 12, 27, 19, 10, 8],
+  Gw: [4, 12, 9, 6, 13, 24, 15, 6, 7],
   Pp: [4, 14, 8, 8, 7, 16, 10, 11, 7],
   Wf: [3, 15, 8, 8, 6, 11, 8, 4, 8],
   Dd: [3, 17, 9, 4, 11, 39, 6, 10, 7],
@@ -769,7 +871,7 @@ function frameFor(id, action, seconds, duration) {
   if (Object.hasOwn(timings, action)) {
     const [total, impact, column] = timings[action]
     const tick = seconds * 60
-    const strike = Math.min(duration, contactFrames[id][column])
+    const strike = Math.min(duration, contactFrames[id === 'Nn' ? 'Pp' : id][column])
     if (tick < impact) return (strike * tick) / impact
     const recovery = Math.min(1, (tick - impact) / (total - impact))
     return strike + (duration - strike) * recovery
@@ -917,13 +1019,105 @@ function jointSampler(id, bank, joints, mapping, scale) {
   }
 }
 
+// High-detail Game & Watch meshes include the chair, hammers, key,
+// frying pan and the alternate faces. Some low-detail DObjs are not
+// hidden by the live action script, so use only the high-detail table.
+function watchParts(metadata) {
+  const { u, b, root } = metadata
+  const desc = u(root + 8)
+  const table = u(u(desc + 4))
+  const all = new Set()
+  const idle = new Uint16Array(8).fill(0xffff)
+  check(u(desc) <= 12)
+  for (let i = 0; i < u(desc); ++i) {
+    const count = u(table + i * 8)
+    check(count <= 32)
+    for (let k = 0; k < count; k++) {
+      const group = u(table + i * 8 + 4) + k * 8
+      const parts = u(group + 4)
+      check(u(group) <= 128)
+      for (let j = 0; j < u(group); ++j) {
+        const part = b[parts + j]
+        check(part < 128)
+        all.add(part)
+        if (((i === 0 || i === 3) && !k) || (i === 2 && k === 1)) idle[part >> 4] &= ~(1 << (part % 16))
+      }
+    }
+  }
+  return { all, idle, vertices: [] }
+}
+
+function watchGeometry(mesh, watch) {
+  // The different costume colors use the same authored silhouettes.
+  // Only rewrite the short index buffer when a scripted prop changes.
+  const original = mesh.geometry
+  const geometry = (mesh.geometry = original.clone())
+  const { index } = geometry
+  index.setUsage(THREE.DynamicDrawUsage)
+  let last
+  return function parts(mask) {
+    if (mask?.length !== 8) mask = watch.idle
+    if (last && last.every((word, i) => word === mask[i])) return
+    last = mask.slice()
+    let n = 0
+    for (const v of original.index.array) {
+      const part = watch.vertices[v]
+      if (!(mask[part >> 4] & (1 << (part % 16)))) index.array[n++] = v
+    }
+    index.needsUpdate = true
+    geometry.setDrawRange(0, n)
+  }
+}
+
+// The native palette includes a translucent outline to preserve the
+// silhouette against dark scenery. Expand the skinned back faces in screen
+// space so it stays narrow as Lakitu moves away from the player.
+function watchOutline(mesh, metadata) {
+  const rgba = metadata.u(metadata.u(metadata.root + 4) + 0x14)
+  const material = new THREE.MeshBasicMaterial({
+    color: rgba >>> 8,
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `
+      #include <project_vertex>
+      vec2 dir = transformedNormal.xy;
+      dir /= max(length(dir), .01);
+      gl_Position.xy += dir * vec2(.002, .0034) * gl_Position.w;
+      gl_Position.z += .003 * gl_Position.w;
+    `,
+    )
+  }
+  const line = new THREE.SkinnedMesh(mesh.geometry, material)
+  line.frustumCulled = false
+  line.bind(mesh.skeleton, new THREE.Matrix4())
+  line.onBeforeRender = () => {
+    material.opacity = ((rgba & 255) / 255) * mesh.material[0].opacity
+  }
+  mesh.add(line)
+  return material
+}
+
 function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
   const { joints } = skeletonData
   check(id !== 'Dk' || joints.length >= 71)
   const visible = visibleParts(metadata, id, index)
   // The main model has fourteen parts before the independent hat pieces.
   if (hat) for (const part of hat.parts) visible.add(14 + part)
-  const { geometry, materials } = drawGroups(dat, visible, skeletonData)
+  const watch = id === 'Gw' ? watchParts(metadata) : null
+  const { geometry, materials } = watch
+    ? drawGroups({ ...dat, vertexParts: watch.vertices }, watch.all, skeletonData)
+    : drawGroups(dat, visible, skeletonData)
+  if (watch) {
+    const palette = metadata.u(metadata.root + 4) + 4
+    check(materials.length === 1)
+    materials[0].color.setHex(metadata.u(palette + index * 4) >>> 8)
+  }
   const club = id === 'Pe' ? drawGroups(dat, visibleParts(metadata, id, index, 3), skeletonData) : null
   const cape = capeBase[id]
   check(!cape || cape + 14 < joints.length)
@@ -932,6 +1126,8 @@ function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
   function create(adventure = false) {
     const object = new THREE.Group()
     const mesh = new THREE.SkinnedMesh(geometry, materials)
+    const parts = watch ? watchGeometry(mesh, watch) : null
+    parts?.()
     const bones = joints.map(() => new THREE.Bone())
     const values = joints.map((j) => j.initial.slice())
     for (let i = 0; i < joints.length; i++) {
@@ -945,6 +1141,7 @@ function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
     )
     mesh.bind(rig, new THREE.Matrix4())
     object.add(mesh)
+    const line = watch ? watchOutline(mesh, metadata) : null
     let prop
     if (club && adventure) {
       prop = new THREE.SkinnedMesh(club.geometry, club.materials)
@@ -968,7 +1165,13 @@ function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
     pose('idle', 0)
     if (!adventure && !size.scale) {
       mesh.updateMatrixWorld(true)
-      mesh.computeBoundingBox()
+      if (watch) {
+        // Hidden props extend beyond the idle silhouette.
+        const point = new THREE.Vector3()
+        mesh.boundingBox = new THREE.Box3()
+        for (let i = 0; i < mesh.geometry.drawRange.count; ++i)
+          mesh.boundingBox.expandByPoint(mesh.getVertexPosition(mesh.geometry.index.getX(i), point))
+      } else mesh.computeBoundingBox()
       const bounds = mesh.boundingBox
       check(bounds.max.y > bounds.min.y)
       size.scale = 1.7 / (bounds.max.y - bounds.min.y)
@@ -985,7 +1188,16 @@ function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
     mesh.boundingSphere = adventure
       ? new THREE.Sphere(new THREE.Vector3(0, 8, 0), 60)
       : new THREE.Sphere(new THREE.Vector3(0, (0.85 - offset) / scale, 0), 5 / scale)
-    return { object, pose, dispose: () => rig.dispose() }
+    return {
+      object,
+      pose,
+      parts,
+      dispose() {
+        line?.dispose()
+        if (watch) mesh.geometry.dispose()
+        rig.dispose()
+      },
+    }
   }
   // Instances only own their pose. Release the shared GPU data on file reset.
   create.dispose = () => {
@@ -1002,7 +1214,7 @@ function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
 // Alternate costumes may have their own geometry, bind poses and props.
 // All colors of one fighter share the decoded action curves. Keep a model
 // alive while any player uses it, then release its GPU resources promptly.
-export async function loadFighter(read, id) {
+export async function loadFighter(read, id, leader) {
   const variants = costumes(id, true)
   check(variants.length)
   const [model, data, animationBank] = await Promise.all(
@@ -1011,7 +1223,7 @@ export async function loadFighter(read, id) {
   const primary = archive(model)
   const skeleton = readJoints(primary)
   const metadata = archive(data)
-  const bank = readAnimations(animationBank, skeleton.joints, id, metadata)
+  const bank = readAnimations(animationBank, skeleton.joints, id, metadata, leader)
   const size = { native: metadata.f(metadata.u(metadata.root) + 0x8c) }
   check(size.native > 0 && size.native < 4)
   const parts = await commonParts(read, id, skeleton.joints.length)
@@ -1034,8 +1246,9 @@ export async function loadFighter(read, id) {
     const entry = { index, users: 1 }
     models.set(index, entry)
     entry.loading = (async () => {
-      const name = 'Pl' + id + variants[index].id + '.dat'
+      const name = 'Pl' + id + (id === 'Gw' ? 'Nr' : variants[index].id) + '.dat'
       const bytes = await read(name, false)
+      if (id === 'Kb') await cacheCopies(read, variants[index].id)
       if (!entry.users || closed) return
       const dat = archive(bytes)
       const hat = id === 'Pr' ? puffHat(dat, metadata, index) : null
@@ -1073,6 +1286,7 @@ export async function loadFighter(read, id) {
     return {
       object,
       ready,
+      parts: (mask) => current.parts?.(mask),
       pose(next, seconds, moveDir) {
         action = next
         time = seconds
@@ -1085,6 +1299,14 @@ export async function loadFighter(read, id) {
         current.dispose()
         release(entry)
       },
+    }
+  }
+  if (id === 'Pp') {
+    // Saved imports from before native mode may lack Nana's archives.
+    try {
+      create.partner = await loadFighter(read, 'Nn', bank)
+    } catch {
+      create.partner = null
     }
   }
   create.move = bank.move
@@ -1101,7 +1323,77 @@ export async function loadFighter(read, id) {
       entry.create = null
     }
     models.clear()
+    create.partner?.dispose()
     base.dispose()
   }
   return create
+}
+
+// Most copied powers have an accessory whose root tracks Kirby's head.
+// Five powers carry a complete alternate body instead. The head accessories
+// on those models insert joints between the shared torso and limb chains.
+export function makeCopyModel(cache, kind, color, body) {
+  if (!cache || !Number.isInteger(kind) || kind < 0 || kind >= 27 || kind === 4) return
+  const id = partsOrder[kind === 11 ? 10 : kind]
+  const source = cache.get('PlKbCp' + id + '.dat')
+  if (!source) return
+  const metadata = archive(source)
+  const replace = ['Dk', 'Pr', 'Mt', 'Fc', 'Gw'].includes(id)
+  const variant = costumes('Kb', true)[color]?.id || 'Nr'
+  const model = replace
+    ? archive(cache.get('PlKb' + variant + 'Cp' + id + '.dat') || cache.get('PlKbNrCp' + id + '.dat'))
+    : { ...metadata, root: metadata.u(metadata.root) }
+  if (id === 'Gw') model.ink = true
+  const data = readJoints(model)
+  const { joints } = data
+  const original = body.skeleton.bones
+  check(original.length >= 46 && joints.length >= (replace ? 31 : 1))
+  const visible = visibleParts(metadata, 'Kb', 0, -1, metadata.root + (replace ? 0 : 4))
+  const { geometry, materials } = drawGroups(model, visible, data)
+  const mesh = new THREE.SkinnedMesh(geometry, materials)
+  mesh.frustumCulled = false
+  const bones = joints.map(() => new THREE.Bone())
+  const animated = []
+  for (let i = 0; i < joints.length; ++i) {
+    const { parent, initial: v } = joints[i]
+    const bone = bones[i]
+    const node = parent < 0 ? mesh : bones[parent]
+    node.add(bone)
+    if (!replace && !i) continue
+    bone.rotation.set(v[0], v[1], v[2], 'ZYX')
+    bone.scale.set(v[3], v[4], v[5])
+    bone.position.set(v[6], v[7], v[8])
+    if (replace && (i < 7 || i >= joints.length - 24))
+      animated.push([bone, original[i < 7 ? i : i + 46 - joints.length]])
+  }
+  mesh.bind(
+    new THREE.Skeleton(
+      bones,
+      joints.map((j) => j.inverse),
+    ),
+    new THREE.Matrix4(),
+  )
+  if (replace) {
+    body.parent.add(mesh)
+    mesh.scale.copy(body.scale)
+    body.visible = false
+  } else original[6].add(mesh)
+  return {
+    mesh,
+    pose() {
+      for (const [bone, source] of animated) {
+        bone.position.copy(source.position)
+        bone.scale.copy(source.scale)
+        bone.quaternion.copy(source.quaternion)
+      }
+    },
+    dispose() {
+      if (replace) body.visible = true
+      mesh.removeFromParent()
+      mesh.skeleton.dispose()
+      geometry.dispose()
+      materials[0].map.dispose()
+      for (const material of materials) material.dispose()
+    },
+  }
 }
