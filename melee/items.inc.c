@@ -3,6 +3,30 @@
  * ordinary common item in the active scene for the pickup animation. */
 #include <melee/ft/kinds/ftCommon/ftpickupitem.h>
 #include <sysdolphin/baselib/dobj.h>
+#include <melee/gr/ground.h>
+#include <melee/it/it_3F14.h>
+#include <melee/it/itspawn.h>
+
+// The regular match builds these tables when it starts its random drop
+// scheduler. Adventure schedules drops online, but a container still needs
+// both native tables. An empty table cannot be searched by bisectValue.
+static int containerTables(void) {
+    if (!it_804A0E60.size) it_8026CF04();
+    if (!it_804A0E50.size) {
+        s32 fallback[It_Kind_Common_End];
+        for (unsigned i=0; i<It_Kind_Common_End; ++i) fallback[i]=1;
+        s32 *weights = Ground_801C2AD8();
+        if (!weights) weights = fallback;
+        u64 all = (1ULL << (It_Kind_Common_End - It_Kind_Container_End))-1;
+        it_8026CA4C(&it_804A0E50, weights, all, It_Kind_Container_End, 1);
+        if (!it_804A0E50.x8) {
+            weights = fallback;
+            it_8026CA4C(&it_804A0E50, weights, all, It_Kind_Container_End, 1);
+        }
+        it_8026CD50(weights, all, 1);
+    }
+    return it_804A0E60.size && it_804A0E50.size;
+}
 
 static int canCollect(Fighter *fp) {
     if (!fp || fp->item_gobj || fp->x1978 || fp->victim_gobj || fp->input_disabled ||
@@ -46,6 +70,7 @@ int battlePickup(int kind, int ammo) {
         return 0;
     Fighter *fp = actor->user_data;
     if (!canCollect(fp)) return 0;
+    if (kind < It_Kind_Container_End && !containerTables()) return 0;
     SpawnItem spawn = {0};
     spawn.kind = kind;
     spawn.prev_pos = spawn.pos = fp->cur_pos;

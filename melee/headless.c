@@ -111,11 +111,13 @@ void pc_log_line(const char *fmt, ...) {
     fputc(10, stderr);
 }
 int m3d_lab_count(void) { return 1; }
-// Match the desktop spawn at the castle entrance during the pre-roll.
-// The local plane is at 0 instead of 26, so the ten-unit drop begins at 10.
-// Nana's follow behavior uses this position even after the first warp.
+// Spawn on the castle entrance plane for the pre-roll. Initialize the
+// native spawn lanes before placing the team so the companion's delayed
+// movement history is recorded in the same direction as the leader.
+float browser_floor_y = 26;
 int m3d_lab_spawn(int slot, void *p) {
-    *(Vec3 *)p = (Vec3){-132.8f, 10, 511.4f};
+    m3d_SpawnPoint(slot, p);
+    *(Vec3 *)p = (Vec3){-132.8f, browser_floor_y + 10, 511.4f};
     return 1;
 }
 float m3d_RoomInputYaw(int slot, float fallback) { return cam; }
@@ -171,13 +173,13 @@ int battleInit(int character, int costume) {
         return 0;
     }
     fprintf(stderr, "Scene initialized\n");
-    // Begin input on the 180th simulation tick. An extra idle tick can
-    // consume a random draw before the first attack.
-    const int warmup = 179;
+    // The desktop hand-off occurs after the 180th tick.
+    const int warmup = 180;
     for (int i = 0; i < 360 && ticks < warmup; i++)
         advance();
-    // The stock stage callback is absent. Give mobile articles the same
-    // 400-unit margin past the supporting plane that imported maps use.
+    browser_floor_y = 0;
+    // Keep mobile articles alive beyond the recentering window. The 1024
+    // units cover two consecutive offsets plus the imported stage margin.
     stage_info.blast_zone.left = -1024 - 400;
     stage_info.blast_zone.right = 1024 + 400;
     return ticks >= warmup && Player_GetEntity(0) && m3d_StageIs3D();
@@ -337,7 +339,7 @@ static void alignCourse(float *a, HSD_GObj *obj) {
     Fighter *fp = obj->user_data;
     Vec3 pos = fp->cur_pos;
     // Keep the same frame of reference for attached articles and their
-    // cached bone transforms until halfway to the edge of the plane.
+    // cached bone transforms until approaching the edge of the plane.
     int recenter = fabsf(pos.x) > 512 || fabsf(pos.z) > 512;
     float y = a[9] && fp->ground_or_air == 0 ? pos.y : fminf(250, a[8]);
     float rise = !a[13] && fabsf(y - pos.y) > .015f ? y - pos.y : 0;
@@ -409,6 +411,9 @@ void battleStep(float *a) {
             shift(other, (Vec3){-fp->cur_pos.x, a[8] - fp->cur_pos.y, -fp->cur_pos.z});
             sub->self_vel = sub->x8c_kb_vel = (Vec3){0};
             sub->gr_vel = sub->xF0_ground_kb_vel = 0;
+            // A warp replaces the support under both players.
+            sub->coll_data.floor.index = -1;
+            sub->coll_data.env_flags = 0;
         }
         fp->cur_pos = (Vec3){0, a[8], 0};
         fp->prev_pos = fp->coll_data.cur_pos = fp->coll_data.prev_pos = fp->coll_data.last_pos =

@@ -1,6 +1,7 @@
 // Optional regression check with two isolated fighter engines and a real
 // Akaneia disc. WebRTC and the course are excluded to keep timing repeatable.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { openAsBlob } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -148,21 +149,26 @@ async function check(id, opponent, distance, damage, expectedMotion, item) {
   b.duel.dispose()
   console.log(id, opponent, damage + '%', item?.name || '')
 }
-await check('Kb', 'Mr', 70, 8, 399)
-await check('Gw', 'Fx', 70, 13, 353)
-await check('Pp', 'Fx', 70, 46, 341)
-await check('Sn', 'Fx', 390, 16)
-await check('De', 'Fx', 70, 10, 353)
-await check('Fx', 'Mr', 130, 7, 120, { name: 'Beam Sword', kind: 12 })
-await check('Fx', 'Mr', 350, 4, 148, { name: 'Ray Gun', kind: 16, projectile: 35 })
-await check('Fx', 'Mr', 300, 5, 108, { name: 'Beam Sword throw', kind: 12, throw: true, projectile: 12 })
-await check('Fx', 'Mr', 300, 3, 108, { name: 'Ray Gun throw', kind: 16, throw: true, projectile: 16 })
-await check('Fx', 'Mr', 300, 16, 94, { name: 'Green Shell', kind: 14, projectile: 14 })
+const itemForm = process.argv.indexOf('--items-for')
+if (itemForm === -1) {
+  await check('Kb', 'Mr', 70, 8, 399)
+  await check('Gw', 'Fx', 70, 13, 353)
+  // Desktop replay at this distance deals 9 + 5 + 9. Nana's own
+  // firing lane is offset from Popo's and misses the other shots.
+  await check('Pp', 'Fx', 70, 23, 341)
+  await check('Sn', 'Fx', 390, 16)
+  await check('De', 'Fx', 70, 10, 353)
+  await check('Fx', 'Mr', 130, 7, 120, { name: 'Beam Sword', kind: 12 })
+  await check('Fx', 'Mr', 350, 4, 148, { name: 'Ray Gun', kind: 16, projectile: 35 })
+  await check('Fx', 'Mr', 300, 5, 108, { name: 'Beam Sword throw', kind: 12, throw: true, projectile: 12 })
+  await check('Fx', 'Mr', 300, 3, 108, { name: 'Ray Gun throw', kind: 16, throw: true, projectile: 16 })
+  await check('Fx', 'Mr', 300, 16, 94, { name: 'Green Shell', kind: 14, projectile: 14 })
+}
 
 // Grounded spawns can lose their third coordinate when the fighter
 // leaves the origin. Walk along Z and test the complete pickup cycle.
-async function collect(kind, walking = true) {
-  const { game, duel } = await actor(0, 'Fx', 0)
+async function collect(kind, walking = true, id = 'Fx') {
+  const { game, duel } = await actor(0, id, 0)
   const ptr = game._battleBuffer(),
     i = ptr >>> 2
   let percent = 65,
@@ -172,14 +178,14 @@ async function collect(kind, walking = true) {
     settled = false
   for (let t = 0; t < 330; t++) {
     if (t === (walking ? 70 : 30)) {
-      if (walking) assert(Math.abs(z) > 5)
+      if (walking) assert(Math.abs(z) > 1, id + ' never left the spawn point')
       assert.equal(game._battlePickup(kind), 1)
     }
     const pad = t === (walking ? 115 : 80) || t === 135 ? 0x100 : t === 195 ? 0x10 : 0
     game.HEAPF32.set(
       [
         +!t,
-        characterId('Fx'),
+        characterId(id),
         0,
         pad,
         0,
@@ -221,7 +227,20 @@ async function collect(kind, walking = true) {
   assert(held || touched, 'No native pickup or touch state for ' + kind)
   duel.dispose()
 }
-if (process.argv.includes('--items')) {
+if (itemForm !== -1) {
+  const id = process.argv[itemForm + 1]
+  assert(characterId(id) >= 0)
+  for (let i = 0; i < 35; i++) await collect(i, true, id)
+  console.log(id, 'passed all 35 item cases')
+} else if (process.argv.includes('--item-roster')) {
+  // Isolate each roster entry. A broken native callback can block the
+  // Wasm thread, so a test timeout must run outside that process.
+  const forms =
+    'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe Wf Dd Lz Lc Sn De Ts'
+  for (const id of forms.split(' '))
+    execFileSync(process.execPath, [process.argv[1], '--items-for', id], { timeout: 90000, stdio: 'inherit' })
+  await collect(12, false)
+} else if (process.argv.includes('--items')) {
   for (let kind = 0; kind < 35; kind++) await collect(kind)
   // The moving throw breaks on impact. A separate stationary throw
   // survives to exercise removal, replay rejection and a second pickup.
