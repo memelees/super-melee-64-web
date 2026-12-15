@@ -226,7 +226,16 @@ try {
   await guest.keyboard.down('q')
   await host.waitForFunction(() => window.__sm64Pose(0)?.y > 300)
   await guest.keyboard.up('q')
-  await host.waitForFunction((idle) => window.__sm64Pose(0)?.pose === idle, POSE.idle)
+  // Finishing the victim's landing does not guarantee the attacker is
+  // actionable yet. Send a fresh B press once both peers see the recovery.
+  await Promise.all(
+    [host, guest].map((p) =>
+      p.waitForFunction(
+        (idle) => window.__sm64Pose(0)?.pose === idle && window.__sm64Pose(1)?.pose === idle,
+        POSE.idle,
+      ),
+    ),
+  )
   await guest.keyboard.down('k')
   await host.waitForFunction(() => window.__sm64Pose(0)?.percent >= 8)
   await guest.keyboard.up('k')

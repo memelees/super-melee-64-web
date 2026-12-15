@@ -160,9 +160,12 @@ int battleInit(int character, int costume) {
         return 0;
     }
     fprintf(stderr, "Scene initialized\n");
-    for (int i = 0; i < 360 && ticks < 180; i++)
+    // Begin input on the 180th simulation tick. An extra idle tick can
+    // consume a random draw before the first attack.
+    const int warmup = 179;
+    for (int i = 0; i < 360 && ticks < warmup; i++)
         advance();
-    return ticks >= 180 && Player_GetEntity(0) && m3d_StageIs3D();
+    return ticks >= warmup && Player_GetEntity(0) && m3d_StageIs3D();
 }
 float *battleBuffer(void) { return buffer; }
 #include <melee/it/types.h>
@@ -222,25 +225,30 @@ static void combat(float *a, Vec3 p, Fighter *fp) {
         for (int i = 0; i < 4; i++)
             hit(a, p, &f->x914[i], source[n], flags, f->x34_scale.y, i, n);
     }
-    for (int n = 0; n < 256 && a[30] < 8; n++) {
+    // A lingering flame can fill a visual slot after its attack expires.
+    // Keep scanning for live attacks, independently of the sprite budget.
+    for (int n = 0; n < 256 && (a[30] < 8 || a[29] < 8); n++) {
         unsigned id;
         float lx, lz;
         Item *item = browser_item(n, &id, &lx, &lz);
         if (!item)
             continue;
-        float *t = a + 192 + 8 * (int)a[30]++;
-        t[0] = item->kind;
-        t[1] = item->pos.x - p.x;
-        t[2] = item->pos.y - p.y;
-        t[3] = item->pos.z - p.z;
-        t[4] = lx * item->x40_vel.x;
-        t[5] = item->x40_vel.y;
-        t[6] = lz * item->x40_vel.x;
+        float *t = NULL;
+        if (a[30] < 8) {
+            t = a + 192 + 8 * (int)a[30]++;
+            t[0] = item->kind;
+            t[1] = item->pos.x - p.x;
+            t[2] = item->pos.y - p.y;
+            t[3] = item->pos.z - p.z;
+            t[4] = lx * item->x40_vel.x;
+            t[5] = item->x40_vel.y;
+            t[6] = lz * item->x40_vel.x;
+        }
         for (int i = 0; i < 4; i++) {
             HitCapsule *h = &item->x5D4_hitboxes[i].hit;
-            if (h->state)
+            if (h->state && t)
                 t[7] = fmaxf(t[7], h->scale * (h->x43_b1 ? 1 : item->scl));
-            hit(a, p, h, id, 1, item->scl, i, 1 + (int)a[30]);
+            hit(a, p, h, id, 1, item->scl, i, t ? 1 + (int)a[30] : -1);
         }
     }
 }

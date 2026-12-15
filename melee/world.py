@@ -9,6 +9,13 @@ def edit(name,changes):
     path.write_text(text)
 # Browser only needs a flat supporting plane. The course supplies terrain,
 # ledges, contacts, moving floors, transitions and death barriers.
+# The original desktop map replaces the versus stage's scene callback.
+# Running that callback here would advance the gameplay random stream for
+# invisible background effects, including during match warm-up.
+edit("../../melee/gr/ground.c", [
+    ("    } else {\n        stage_data->on_init();\n    }\n    m3d_StageInit();",
+     "    }\n    m3d_StageInit();")
+])
 (root/'m3d_reference_data.inc').write_text("""
 static const float plane[][2]={{-1024,-1024},{1024,-1024},{1024,1024},{-1024,1024}};
 static const float profileData[][3]={{0,1,0},{32,1,0}};
