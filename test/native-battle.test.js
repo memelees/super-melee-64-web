@@ -79,6 +79,15 @@ test('the native bridge steps twice, maps the exact animation and offsets both h
   assert.equal(m.nativeEffects[0].kind, 'laser')
 })
 
+test('continuing a transformation preserves the running scene through both substeps', () => {
+  const { adapter, input, run } = fixture()
+  adapter.restart(true)
+  assert(run())
+  adapter.restart()
+  assert(run())
+  assert.deepEqual(input.map((v) => v[0]), [0, 0, 1, 0])
+})
+
 test('consumed and blocked shots stop striking and disappear, including on course change', () => {
   const { m, calls, run, adapter } = fixture((state, n) => {
     state[32] = n > 4 ? 999 : 1234

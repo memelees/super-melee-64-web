@@ -173,8 +173,10 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
     cameraYaw,
     age = 0,
     lastMotion
-  function restart() {
-    reset = true
+  function restart(continueForm = false) {
+    // A new costume or course resets the fighter. Zelda and Sheik share
+    // the same ongoing match, including the special's recovery animation.
+    reset = !continueForm
     // A projectile can outlive a warp in the isolated fighter scene.
     // Do not bring it into the next course when local control returns.
     for (const item of identities.values()) item.done = true

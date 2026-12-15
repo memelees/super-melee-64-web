@@ -533,7 +533,7 @@ export function controller(id, factory, data, play = () => {}, battle, costume =
     const active = !!free
     const grounded = !!floor
     if (changed || !active || !m.active) {
-      native?.restart()
+      native?.restart(active && m.swappedIn)
       m.nativeEffects = []
       m.grounded = grounded
       m.yaw = yaw

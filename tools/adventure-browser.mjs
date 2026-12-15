@@ -265,6 +265,29 @@ try {
     expectPlayer(host, 0, 'Pk', 1),
   ])
   if (SHOT_DIR) await guest.screenshot({ path: SHOT_DIR + '/adventure-party.png' })
+  if (await guest.locator('html[data-native]').count()) {
+    await guest.keyboard.press('F6')
+    await guest.locator('#selection').waitFor()
+    await pick(guest, 'Zd', 0)
+    await expectPlayer(guest, 0, 'Zd', 0)
+    await guest.waitForFunction(() => window.__sm64Pose(0)?.motion === 14)
+    for (const id of ['Sk', 'Zd']) {
+      await guest.keyboard.down('e')
+      await guest.keyboard.down('k')
+      await expectPlayer(guest, 0, id, 0)
+      // Keep the original down special held through the form change.
+      await guest.waitForFunction(
+        (tick) => window.probe.tick >= tick + 35,
+        await guest.evaluate(() => window.probe.tick),
+      )
+      await guest.keyboard.up('k')
+      await guest.keyboard.up('e')
+      await guest.waitForFunction(() => window.__sm64Pose(0)?.motion === 14)
+      assert.equal(await guest.evaluate(() => window.__sm64Pose(0).id), id)
+      await expectPlayer(host, 1, id, 0)
+    }
+    console.log('Both clients saw one transformation per held down special, in both directions.')
+  }
   await quit(guest)
   await quit(host)
   assert.deepEqual(errors, [])

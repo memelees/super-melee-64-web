@@ -22,7 +22,7 @@ No game images are inputs to compilation. [Source and build scripts](https://git
 - `port/` supplies deterministic time, memory, deferred DVD reads, DMA and matrix math. `platform.js` handles unused desktop services such as graphics, memory cards, audio output and netplay. The browser handles those tasks separately.
 - `public/native-runtime.js` mounts local archives. The disc's executable is never loaded. `public/native-battle.js` exchanges 256 floats per tick with the fighter scene. The bridge reads motion ID, animation ID and frame, facing, displacement, defenses, items and attack capsules. Only the existing 256-byte multiplayer packet goes to peers.
 - `world.py` provides a local support plane. Course geometry, floor changes, swimming, doors, special objects and bosses stay with CoopDX. `engine/enemies.inc.c` tests native attack sweeps against the course. Remote players use `public/duel.js` for contacts, throws, knockback, shields and damage. Remote snapshots cannot invoke native functions.
-- Each character change starts a fresh match. The renderer applies the selected costume to the default physics model. If a scene cannot load, Adventure can use the earlier JavaScript controller. Append `&native=0` to the Adventure link to request that path.
+- Selecting a different fighter starts a fresh match. Zelda and Sheik keep their running match when transforming, including held inputs and recovery frames. The renderer applies the selected costume to the default physics model. If a scene cannot load, Adventure can use the earlier JavaScript controller. Append `&native=0` to the Adventure link to request that path.
 
 ## Comparison with desktop
 

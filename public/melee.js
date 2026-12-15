@@ -5,7 +5,7 @@ import { controller } from './fighter-step.js'
 import { article } from './articles.js'
 
 export function adventureCombat(factories, cache, damage, identity, transform, battle) {
-  let fighter, current, costume
+  let fighter, current, costume, scene
   const duel = makeDuel(factories, cache)
   const local = (slot) => (slot ? duel.remote(slot) : current?.state)
   window.__sm64Effects = (slot) => local(slot)?.effects || []
@@ -20,17 +20,25 @@ export function adventureCombat(factories, cache, damage, identity, transform, b
       fighter = mine.fighter
       const previous = current?.state
       const percent = previous?.percent || 0
+      // The native scene has already transformed. Starting a fresh match
+      // would treat a held down special as a second button press.
+      const transformed =
+        !!scene &&
+        previous?.swapped &&
+        previous.motion != null &&
+        ((previous.id === 'Zd' && fighter === 'Sk') || (previous.id === 'Sk' && fighter === 'Zd'))
+      if (!transformed) scene = battle?.(fighter)
       current = controller(
         fighter,
         factories[fighter],
         fightingData(cache.get('Pl' + fighter + '.dat')),
         sound,
-        battle?.(fighter),
+        scene,
         costume,
       )
       current.state.percent = percent
       if (previous?.swapped) {
-        current.state.swappedIn = true
+        current.state.swappedIn = transformed || !scene
         current.state.sparks = previous.sparks
       }
       current.state.targets = () => {
