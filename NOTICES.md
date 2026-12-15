@@ -1,0 +1,11 @@
+# Super Melee 64 browser prototype · 15 December 2026
+
+This browser adaptation adds a local cartridge and disc importer, Three.js scene and fighter renderers, its own combat simulation and WebSocket server, a browser menu, controls, tests and hosting files.
+
+- The Super Melee 64 logo is the original rendered branding supplied in the local project. The character-select reader in `public/import.js` adapts the project's `build_selection_art.py` to retail and Akaneia selection menus. The local [Super Melee 64](https://github.com/memelees/super-melee-64) integration and original branding carry the notice “Copyright (C) 2026 Super Melee 64 contributors.” See [LICENSE](LICENSE) and the unchanged [original licensing notes](LICENSING.md). Paths in those original notes refer to the upstream tree.
+- The HALPST decoder in `public/music.js` adapts the local Smash Royale / melee3d audio converter to Web Audio. See [Smash Royale](https://github.com/memelees/smash-royale).
+- Original browser integration code is provided under GPL-3.0-or-later. Retain the licence and corresponding source with distributions of covered work. The source package contains the code and dependency lock file.
+- The static build bundles the [PeerJS browser library](https://github.com/peers/peerjs) under its MIT licence. The Pages build includes PeerJS and bundled dependency notices under `vendor/`.
+- Three.js and ws have their own [Three.js](public/Three-LICENSE.txt) and [ws](public/ws-LICENSE.txt) MIT notices. Fonts are [Barlow Condensed](public/Barlow-LICENSE.txt) and [Nunito](public/Nunito-LICENSE.txt), supplied under the SIL Open Font License. Playwright Core is a development dependency installed through npm for optional browser checks.
+- The cartridge, disc, game characters, game art and music belong to their respective rightsholders. The project licence grants no rights to those materials. Game images and extracted content are excluded from the source package. The player provides them locally. The optional local overlay requires the player's existing Akaneia 1.0.1 disc and contains no embedded patch or game data.
+- This is an unofficial fan prototype. There is no affiliation with or endorsement by Nintendo or HAL Laboratory.

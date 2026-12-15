@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0971d6">
+<title>Super Melee 64</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="damage.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+<symbol id="pad" viewBox="0 0 24 24"><path d="M8 5h8q4 0 5 5l1 6q0 3-3 3l-4-4H9l-4 4q-3 0-3-3l1-6q1-5 5-5Z"/><path d="M6 10h4M8 8v4m7-1h.3m2-2h.3"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="signal" viewBox="0 0 24 24"><path d="M4 19v-3m5 3v-7m5 7V8m5 11V4" stroke-width="3.5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="ok" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4m-4-2 4-4a4.2 4.2 0 0 1 6 6l-4 4m-2 2-4 4a4.2 4.2 0 0 1-6-6l4-4"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M21 12H4m8-8-8 8 8 8"/></symbol>
+<symbol id="go" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8z" fill="currentColor"/></symbol>
+</svg>
+<div id="sky"></div>
+<canvas id="view" aria-label="Super Melee 64 world"></canvas>
+<header>
+  <div class="status"><svg><use href="#signal"/></svg><span id="status">Connecting…</span></div>
+  <div class="tools">
+    <button id="swap" hidden>Fighter</button><button id="invite" hidden><svg><use href="#link"/></svg>Invite</button>
+    <button id="help" aria-label="Controls"><svg><use href="#pad"/></svg><span>Controls</span></button>
+    <button id="audio" aria-label="Mute sound"><svg><use href="#sound"/></svg></button>
+    <button id="exit" hidden><svg><use href="#back"/></svg>Leave</button>
+  </div>
+</header>
+<main id="menu">
+  <div id="art">
+    <img src="logo.png" id="logo" alt="Super Melee 64" draggable="false">
+    <div id="edition">Multiplayer</div>
+    <div id="fighterName" hidden></div>
+  </div>
+  <div class="menuSide">
+  <section class="panel" id="setup">
+    <h1>Load your games</h1>
+    <p>Drop both files here to start exploring.</p>
+    <input type="file" multiple hidden id="files" accept=".iso,.gcm,.z64,.v64,.n64">
+    <div class="slots">
+      <button class="slot" id="cartridge" data-kind="rom">
+        <svg viewBox="0 0 80 68" class="media" aria-hidden="true">
+          <defs><linearGradient id="shell" x2="0" y2="1"><stop stop-color="#dce6f0"/><stop offset="1" stop-color="#869ab6"/></linearGradient></defs>
+          <g transform="rotate(-10 40 34)" stroke-linejoin="round">
+          <path d="M7 19h6v-6q26-6 54 0v6h6v39H7Z" fill="#546385" stroke="#172841" stroke-width="3"/>
+          <path d="M6 16h6v-6q26-6 54 0v6h6v38H6Z" fill="url(#shell)" stroke="#273f65" stroke-width="2.2"/>
+          <path d="M16 15v37m45-37v37M11 24v20m56-20v20" fill="none" stroke="#6c80a2" stroke-width="3"/>
+          <rect x="20" y="14" width="37" height="31" rx="3" fill="#225fa8" stroke="#354765" stroke-width="2"/>
+          <path d="M21 40 39 17h17v26H21Z" fill="#187ade"/>
+          <text x="39" y="38" text-anchor="middle" font-size="23" font-weight="1000" fill="#fed729" stroke="#132349" stroke-width="3" paint-order="stroke">64</text>
+          <path d="M35 48h8l-4 4z" fill="#f6fcff"/></g>
+        </svg>
+        <span>Super Mario 64<small>US cartridge · Z64, N64, V64</small></span><i><svg><use href="#plus"/></svg></i>
+      </button>
+      <button class="slot" id="disc" data-kind="disc"><span class="media disc"></span>
+        <span>Smash Bros. Melee<small>US Rev 2 or Akaneia 1.0.1 · ISO</small></span><i><svg><use href="#plus"/></svg></i>
+      </button>
+    </div>
+    <div class="private"><svg><use href="#lock"/></svg>Game files stay on this device.</div>
+    <button class="primary" id="browse">Choose both files</button>
+    <div id="error" role="alert" hidden></div>
+  </section>
+  <section class="panel" id="selection" hidden>
+    <h1>Pick your fighter</h1><div id="rosterInfo"></div>
+    <div id="roster"></div>
+    <div id="lookRow"><label id="costumeLabel">Costume</label><span id="costumeName"></span><span class="cycle">V</span></div>
+    <div id="costumes" role="group" aria-labelledby="costumeLabel"></div>
+    <div id="choices">
+    <label class="name">Tag<input id="nickname" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ACE"><span class="tagNote">3–4 characters</span></label>
+    <details id="options">
+      <summary id="summary"></summary>
+      <select id="mapChoice" aria-label="Location"><option value="castle">Castle Grounds</option><option value="lobby">Castle Lobby</option><option value="bob">Bob-omb Battlefield</option><option value="whomp">Whomp's Fortress</option><option value="arena">Castle Arena</option></select>
+      <div class="toggle"><button data-mode="brawl">Free roam</button><button data-mode="royale">Battle royale</button></div>
+      <p id="rules"></p>
+      <div class="roomRow"><select aria-label="Match type" id="roomType"><option value="public">Everyone</option><option value="new">Create a room</option><option value="code">Join by code</option><option value="solo" hidden>Offline</option></select><input aria-label="Room code" id="code" placeholder="Code" maxlength="6" hidden></div>
+    </details>
+    </div>
+    <button class="primary" id="play"><svg><use href="#go"/></svg>Play</button>
+    <p id="peerNote" hidden>Online play connects browsers directly through PeerJS. Other players may see your IP address. Choose Offline in room options to play privately.</p>
+    <div id="joinError" role="alert" hidden></div>
+    <div class="prefs"><label><input type="checkbox" id="remember"> Remember files here</label><button id="change">Clear files</button></div>
+  </section>
+  </div>
+</main>
+<div id="hud" hidden>
+  <button id="travel" hidden></button>
+  <div id="labels"></div>
+  <div id="round"></div>
+  <div id="leaders"></div>
+  <div id="banner" hidden></div>
+  <div id="notice"></div>
+  <div id="player"></div>
+  <div id="mobile"><div id="stick"><b></b></div><div id="touchActions">
+  <button data-btn="up">Up</button><button data-btn="shield">Shield</button><button data-btn="jump">Jump</button>
+  <button data-btn="down">Down</button><button data-btn="grab">Grab</button><button data-btn="special">Special</button>
+  <button data-btn="dodge">Dodge</button><button data-btn="attack">Hit</button></div></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="guide" class="panel">
+  <h1>How to play</h1>
+  <p>Cross the bridge and press F at the doors. Take the left stairs to Bob-omb Battlefield or the right ground-floor door to Whomp’s Fortress. Press F at a painting to enter.</p>
+  <table>
+   <thead><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
+   <tbody>
+    <tr><td>Move</td><td>WASD</td><td>Left stick</td></tr>
+    <tr><td>Look around</td><td>Arrows / drag</td><td>D-pad / right stick</td></tr>
+    <tr><td>Jump twice</td><td>L or Space</td><td>X / Y</td></tr>
+    <tr><td>Attack / special</td><td>Comma or J / K</td><td>A / B</td></tr>
+    <tr><td>Up / down</td><td>Q / E</td><td>LB / LT</td></tr>
+    <tr><td>Grab / shield</td><td>Left / right Shift</td><td>RB / RT</td></tr>
+    <tr><td>Dodge</td><td>I</td><td>Left stick click</td></tr>
+    <tr><td>Door / painting</td><td>F</td><td>Start</td></tr>
+    <tr><td>Change fighter</td><td>F6</td><td>Back</td></tr>
+    <tr><td>Next costume</td><td>V or Shift + V</td><td>RT / LT in picker</td></tr>
+    <tr><td>Reset camera</td><td>C</td><td>Right stick click</td></tr>
+   </tbody>
+  </table>
+  <p>Hold Q or E with an attack or special to aim up or down. In water, use them to rise or dive. After a grab, strike to pummel or aim to throw. Coins heal damage.</p>
+  <p>Free roam lets you respawn after a KO. In battle royale, stay inside the circle and be the last one standing.</p>
+  <form method="dialog"><button class="primary">Got it</button></form>
+</dialog>
+<dialog id="share" class="panel">
+  <h1>Invite friends</h1>
+  <p id="shareText"></p><input id="address" readonly aria-label="Match link">
+  <button id="copy" class="primary">Copy link</button><form method="dialog"><button>Close</button></form>
+</dialog>
+<script type="module" src="main.js"></script>
+</body>
+</html>

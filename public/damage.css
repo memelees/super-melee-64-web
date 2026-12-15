@@ -1,0 +1,28 @@
+/* A single, transparent Melee panel at the bottom left. */
+#player.damage {
+  position: absolute;
+  display: block;
+  left: max(env(safe-area-inset-left), 3.125vw);
+  bottom: max(env(safe-area-inset-bottom), 6.5vh);
+  width: clamp(134px, min(24vw, 31.25vh), 300px);
+  aspect-ratio: 5 / 3;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+  scale: 1;
+}
+#player.damage canvas {
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 100%;
+  height: auto;
+}
+@media (pointer: coarse) {
+  #player.damage {
+    bottom: max(env(safe-area-inset-bottom), 150px);
+    width: clamp(105px, 20vw, 156px);
+  }
+}

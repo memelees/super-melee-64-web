@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: super-melee-64
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: "off"

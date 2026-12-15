@@ -1,0 +1,68 @@
+// The static release is built from an exact allowlist. Player imports and
+// optional local server files are deliberately outside the site.
+import { mkdir, copyFile, writeFile, readFile, rm } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+const root = fileURLToPath(new URL('../', import.meta.url))
+const to = root + 'dist/'
+await rm(to, { recursive: true, force: true })
+await mkdir(to + 'vendor', { recursive: true })
+const files = [
+  'akaneia',
+  'bob',
+  'controls',
+  'costumes',
+  'damage',
+  'doors',
+  'fighter',
+  'host-worker',
+  'import',
+  'interior',
+  'main',
+  'music',
+  'pages',
+  'protocol',
+  'sim',
+  'stage',
+  'star',
+  'terrain',
+  'whomp',
+  'wire',
+  'world',
+].map((id) => id + '.js')
+files.push(
+  'style.css',
+  'damage.css',
+  'logo.png',
+  'text.woff2',
+  'display.woff2',
+  'Nunito-LICENSE.txt',
+  'Barlow-LICENSE.txt',
+  'Three-LICENSE.txt',
+  'ws-LICENSE.txt',
+)
+for (const file of files) await copyFile(root + 'public/' + file, to + file)
+for (const file of ['LICENSE', 'NOTICES.md', 'LICENSING.md']) await copyFile(root + file, to + file)
+for (const name of ['three.module.js', 'three.core.js'])
+  await copyFile(root + 'node_modules/three/build/' + name, to + 'vendor/' + name)
+await copyFile(root + 'node_modules/peerjs/dist/peerjs.min.js', to + 'vendor/peerjs.min.js')
+await copyFile(root + 'node_modules/peerjs/LICENSE', to + 'vendor/PeerJS-LICENSE.txt')
+for (const file of [
+  'eventemitter3/LICENSE',
+  'peerjs-js-binarypack/LICENSE',
+  'webrtc-adapter/LICENSE.md',
+  'sdp/LICENSE',
+  '@msgpack/msgpack/LICENSE',
+]) {
+  await copyFile(root + 'node_modules/' + file, to + 'vendor/' + file.split('/').at(-2) + '-LICENSE.txt')
+}
+const html = (await readFile(root + 'public/index.html', 'utf8'))
+  .replace('<html lang="en">', '<html lang="en" data-host="pages">')
+  .replace(
+    '<script type="module" src="main.js">',
+    '<script src="./vendor/peerjs.min.js"></script>\n<script type="module" src="main.js">',
+  )
+if (!html.includes('data-host="pages"') || !html.includes('peerjs.min'))
+  throw Error('Static entry point missing')
+await writeFile(to + 'index.html', html)
+await writeFile(to + '.nojekyll', '')
+console.log('Static client assembled in dist/')

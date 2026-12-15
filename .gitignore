@@ -1,0 +1,14 @@
+node_modules/
+.DS_Store
+*.z64
+*.n64
+*.v64
+*.iso
+*.gcm
+*.rvz
+*.dat
+*.hps
+*.usd
+*.zip
+.env*
+dist/

@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!server.js
+!LICENSE
+!public
+!public/**
+!local-akaneia.js

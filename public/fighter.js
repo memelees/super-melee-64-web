@@ -1,0 +1,972 @@
+// HSD reader for the selected disc. Each model is shared between players,
+// while the skeleton and the playback clock are unique to each instance.
+import * as THREE from 'three'
+import { costumes } from './costumes.js'
+
+export const roster = [
+  { id: 'Fx', name: 'Fox' },
+  { id: 'Mr', name: 'Mario' },
+  { id: 'Ca', name: 'Captain Falcon' },
+  { id: 'Pk', name: 'Pikachu' },
+  { id: 'Lg', name: 'Luigi' },
+  { id: 'Dk', name: 'Donkey Kong' },
+  { id: 'Fc', name: 'Falco' },
+  { id: 'Pr', name: 'Jigglypuff' },
+  { id: 'Kb', name: 'Kirby' },
+  { id: 'Kp', name: 'Bowser' },
+  { id: 'Lk', name: 'Link' },
+  { id: 'Ms', name: 'Marth' },
+  { id: 'Mt', name: 'Mewtwo' },
+  { id: 'Ns', name: 'Ness' },
+  { id: 'Pe', name: 'Peach' },
+  { id: 'Ss', name: 'Samus' },
+  { id: 'Ys', name: 'Yoshi' },
+  { id: 'Zd', name: 'Zelda' },
+  { id: 'Cl', name: 'Young Link' },
+  { id: 'Dr', name: 'Dr. Mario' },
+  { id: 'Fe', name: 'Roy' },
+  { id: 'Pc', name: 'Pichu' },
+  { id: 'Gn', name: 'Ganondorf' },
+  { id: 'Pp', name: 'Popo' },
+]
+
+export const extraRoster = [
+  { id: 'Wf', name: 'Wolf' },
+  { id: 'Dd', name: 'Diddy Kong' },
+  { id: 'Lz', name: 'Charizard' },
+  { id: 'Lc', name: 'Lucas' },
+  { id: 'Sn', name: 'Sonic' },
+  { id: 'De', name: 'King Dedede' },
+  { id: 'Ts', name: 'Tails' },
+]
+
+function check(ok) {
+  if (!ok) throw new Error('This fighter could not be decoded. Check your Melee US Rev 2 disc.')
+}
+
+// Offsets in DATs are relative to the end of their 32-byte header.
+// An AJ file is a sequence of these archives aligned on 32-byte boundaries.
+function archive(bytes, start = 0) {
+  const header = new DataView(bytes.buffer, bytes.byteOffset + start, 32)
+  const size = header.getUint32(0)
+  check(size >= 40 && size <= bytes.length - start)
+  const rootTable = header.getUint32(4) + header.getUint32(8) * 4
+  const names = rootTable + (header.getUint32(12) + header.getUint32(16)) * 8
+  const b = bytes.subarray(start + 32, start + size)
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const u = (a) => view.getUint32(a)
+  const h = (a) => view.getUint16(a)
+  const f = (a) => view.getFloat32(a)
+  const root = u(rootTable)
+  const nameStart = names + u(rootTable + 4)
+  const name = new TextDecoder().decode(b.subarray(nameStart, nameStart + 120)).split('\0')[0]
+  return { b, view, u, h, f, root, name, size, rootTable }
+}
+
+// The first visibility table contains the high-detail meshes, grouped by
+// variant (e.g. normal and alternate equipment). Exclude the duplicate LOD.
+function visibleParts({ u, b, root }, id, index) {
+  const desc = u(root + 8)
+  // Only costumes with a different set of props need another visibility
+  // table. Some Akaneia outfits reuse a retail accessory slot.
+  const visibility =
+    id === 'Pk'
+      ? Math.min(index, 3)
+      : id === 'Pe'
+        ? index === 1
+          ? 1
+          : 0
+        : id === 'Pc'
+          ? index >= 4
+            ? 1
+            : index
+          : 0
+  const base = u(desc + 4)
+  const table = u(base + visibility * 16) || u(base)
+  const visible = new Set()
+  check(u(desc) <= 12)
+  for (let i = 0; i < u(desc); i++) {
+    // These prop sets are only equipped for specific native moves.
+    if ((id === 'Pe' && i === 3) || ((id === 'Gn' || id === 'Dd') && i === 1)) continue
+    if (!u(table + i * 8)) continue
+    const first = u(table + i * 8 + 4)
+    const ids = u(first + 4)
+    check(u(first) <= 256)
+    for (let k = 0; k < u(first); k++) visible.add(b[ids + k])
+  }
+  return visible
+}
+
+function readJoints({ root, u, f }, accessory) {
+  const joints = []
+  const lookup = new Map()
+  function branch(offset, parent) {
+    while (offset) {
+      check(joints.length < 180 && !lookup.has(offset))
+      const index = joints.length
+      lookup.set(offset, index)
+      const initial = Array.from({ length: 9 }, (_, i) => f(offset + 20 + i * 4))
+      const inverse = new THREE.Matrix4()
+      const a = u(offset + 56)
+      if (a) inverse.set(...Array.from({ length: 12 }, (_, i) => f(a + i * 4)), 0, 0, 0, 1)
+      joints.push({ parent, initial, inverse, bind: inverse.clone().invert(), display: u(offset + 16) })
+      branch(u(offset + 8), index)
+      offset = u(offset + 12)
+    }
+  }
+  branch(root, -1)
+  if (accessory) {
+    const first = joints.length
+    check(first > 6 && accessory.root)
+    // The hat has its own skeleton. Its root follows the head matrix.
+    branch(accessory.root, 6)
+    joints[first].initial[7] = 0
+  }
+  return { joints, lookup }
+}
+
+function puffHat(dat, metadata, index) {
+  const record = dat.u(dat.rootTable + 16)
+  let root, table, u, b
+  if (index < 5) {
+    root = record
+    u = metadata.u
+    b = metadata.b
+    const parts = u(u(metadata.root + 0x48) + 4)
+    table = u(u(parts + 8) + index * 16)
+  } else {
+    // Akaneia costumes store their hat and visibility data in mexCostume.
+    u = dat.u
+    b = dat.b
+    const hat = u(u(record + 12))
+    root = u(hat)
+    table = u(u(hat + 20))
+  }
+  const first = u(table + 4)
+  const ids = u(first + 4)
+  check(u(first) <= 32)
+  return { root, parts: b.subarray(ids, ids + u(first)) }
+}
+
+function rgb565(c) {
+  return [((c >> 11) * 255) / 31, (((c >> 5) & 63) * 255) / 63, ((c & 31) * 255) / 31, 255]
+}
+
+function rgb5a3(c) {
+  if (c & 32768)
+    return [(((c >> 10) & 31) * 255) / 31, (((c >> 5) & 31) * 255) / 31, ((c & 31) * 255) / 31, 255]
+  return [((c >> 8) & 15) * 17, ((c >> 4) & 15) * 17, (c & 15) * 17, ((c >> 12) * 255) / 7]
+}
+
+// GX stores pixels in tiles. A CMPR tile has four blocks, each with two
+// endpoint colours and a 2-bit selector per pixel.
+function readTexture({ b, u, h, f }, t, base = true) {
+  const image = u(t + 76)
+  const width = h(image + 4),
+    height = h(image + 6),
+    format = u(image + 8)
+  const palette = u(t + 80)
+  check(width && height && width <= 512 && height <= 512)
+  const pixels = new Uint8Array(width * height * 4)
+  let p = u(image)
+  const put = (x, y, color) => {
+    if (x < width && y < height) pixels.set(color, (y * width + x) * 4)
+  }
+  if (format === 14) {
+    for (let y = 0; y < height; y += 8)
+      for (let x = 0; x < width; x += 8) {
+        for (let block = 0; block < 4; block++, p += 8) {
+          const ca = h(p),
+            cb = h(p + 2)
+          const a = rgb565(ca),
+            d = rgb565(cb)
+          const mix = (w) => a.map((v, i) => v * w + d[i] * (1 - w))
+          const colors = ca > cb ? [a, d, mix(5 / 8), mix(3 / 8)] : [a, d, mix(0.5), [0, 0, 0, 0]]
+          for (let j = 0; j < 4; j++)
+            for (let i = 0; i < 4; i++) {
+              const color = colors[(b[p + 4 + j] >> (6 - i * 2)) & 3]
+              put(x + (block & 1) * 4 + i, y + (block >> 1) * 4 + j, color)
+            }
+        }
+      }
+  } else if (format === 3) {
+    for (let y = 0; y < height; y += 4)
+      for (let x = 0; x < width; x += 4) {
+        for (let j = 0; j < 4; j++)
+          for (let i = 0; i < 4; i++) {
+            const alpha = b[p++],
+              value = b[p++]
+            put(x + i, y + j, [value, value, value, alpha])
+          }
+      }
+  } else if (format === 8 || format === 0) {
+    const decode = palette && u(palette + 4) === 1 ? rgb565 : rgb5a3
+    for (let y = 0; y < height; y += 8)
+      for (let x = 0; x < width; x += 8) {
+        for (let j = 0; j < 8; j++)
+          for (let i = 0; i < 8; i++) {
+            const index = i % 2 ? b[p++] & 15 : b[p] >> 4
+            const value = index * 17
+            put(x + i, y + j, palette ? decode(h(u(palette) + index * 2)) : [value, value, value, value])
+          }
+      }
+  } else {
+    check([4, 5, 9].includes(format))
+    const tileWidth = format === 9 ? 8 : 4
+    const decode = (format === 9 ? u(palette + 4) === 1 : format === 4) ? rgb565 : rgb5a3
+    for (let y = 0; y < height; y += 4)
+      for (let x = 0; x < width; x += tileWidth) {
+        for (let j = 0; j < 4; j++)
+          for (let i = 0; i < tileWidth; i++) {
+            const c = format === 9 ? h(u(palette) + b[p++] * 2) : h(p)
+            if (format !== 9) p += 2
+            put(x + i, y + j, decode(c))
+          }
+      }
+  }
+  const decal = u(t + 4)
+  // A decal has its own UV set. Reflection maps use generated coordinates.
+  return {
+    pixels,
+    width,
+    height,
+    wrapS: u(t + 52),
+    wrapT: u(t + 56),
+    scaleS: b[t + 60] / f(t + 28),
+    scaleT: b[t + 61] / f(t + 32),
+    offsetS: f(t + 40),
+    offsetT: f(t + 44),
+    decal: base && decal && u(decal + 64) === 0x10010 ? readTexture({ b, u, h, f }, decal, false) : null,
+  }
+}
+
+// Pack the disc's many small textures together at import time. Padding
+// prevents adjacent patches bleeding when sampling mip levels at distance.
+function atlas(groups) {
+  const tiles = []
+  for (const { tile } of groups) {
+    tiles.push(tile)
+    if (tile.decal) tiles.push(tile.decal)
+  }
+  tiles.sort((a, b) => b.height - a.height)
+  const padding = 4
+  const area = tiles.reduce((n, t) => n + (t.width + 2 * padding) * (t.height + 2 * padding), 0)
+  const width = Math.ceil(Math.max(Math.sqrt(area), ...tiles.map((t) => t.width + 2 * padding)) / 64) * 64
+  let x = 0,
+    y = 0,
+    rowHeight = 0
+  for (const tile of tiles) {
+    if (x + tile.width + 2 * padding > width) {
+      y += rowHeight
+      x = rowHeight = 0
+    }
+    tile.x = x + padding
+    tile.y = y + padding
+    x += tile.width + 2 * padding
+    rowHeight = Math.max(rowHeight, tile.height + 2 * padding)
+  }
+  const height = y + rowHeight
+  check(width * height <= 4096 * 1024)
+  const rgba = new Uint32Array(width * height)
+  for (const tile of tiles) {
+    const pixels = new Uint32Array(tile.pixels.buffer)
+    tile.rect = [tile.x / width, tile.y / height, tile.width / width, tile.height / height]
+    for (let j = -padding; j < tile.height + padding; j++) {
+      const src = Math.min(tile.height - 1, Math.max(j, 0)) * tile.width
+      const dest = (tile.y + j) * width + tile.x
+      rgba.set(pixels.subarray(src, src + tile.width), dest)
+      rgba.fill(pixels[src], dest - padding, dest)
+      rgba.fill(pixels[src + tile.width - 1], dest + tile.width, dest + tile.width + padding)
+    }
+  }
+  const map = new THREE.DataTexture(new Uint8Array(rgba.buffer), width, height)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.generateMipmaps = true
+  map.magFilter = THREE.LinearFilter
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.needsUpdate = true
+  return map
+}
+
+// Most fighters render with one draw call. A few have a separate translucent
+// surface. Wrap each tile's UVs before looking up its rectangle in the atlas.
+function lightShader(shader) {
+  const varyings = `
+    varying vec3 vFighterLight;
+    varying vec4 vRect, vDecalRect;
+    varying vec2 vWrap, vDecalUV;
+  `
+  shader.vertexShader =
+    varyings +
+    `
+    attribute vec4 rect, decalRect;
+    attribute vec2 wrapMode, decalUV;
+  ` +
+    shader.vertexShader.replace(
+      '#include <defaultnormal_vertex>',
+      `#include <defaultnormal_vertex>
+    vRect = rect;
+    vDecalRect = decalRect;
+    vWrap = wrapMode;
+    vDecalUV = decalUV;
+    vec3 n = normalize(transformedNormal);
+    float light = dot(n, normalize(vec3(-0.46, 0.78, 0.56)));
+    float rim = pow(1.0-clamp(abs(n.z),0.0,1.0), 3.0);
+    vFighterLight = vec3(0.83, 0.83, 0.87) + vec3(0.47,0.45,0.39)*light + rim*0.22;`,
+    )
+  shader.fragmentShader =
+    varyings +
+    shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `
+    vec2 uvTile = mix(clamp(vMapUv,0.,1.),fract(vMapUv),step(vec2(0.5),vWrap));
+    uvTile=mix(uvTile,1.-abs(mod(vMapUv,2.)-1.),step(vec2(1.5),vWrap));
+    vec4 texel=textureGrad(map,vRect.xy+uvTile*vRect.zw,dFdx(vMapUv)*vRect.zw,dFdy(vMapUv)*vRect.zw);
+    if (vDecalRect.z > 0.) {
+      vec4 decal = texture2D(map,vDecalRect.xy+clamp(vDecalUV,0.,1.)*vDecalRect.zw);
+      texel.rgb = mix(texel.rgb,decal.rgb,decal.a);
+    }
+    diffuseColor *= texel;
+    diffuseColor.rgb *= vFighterLight;`,
+    )
+}
+
+function drawGroups(dat, parts, { joints, lookup }) {
+  const { b, u, h, f } = dat
+  const positions = [],
+    normals = [],
+    uv = [],
+    decalUV = [],
+    weights = [],
+    boneIds = []
+  const groups = new Map()
+  let index = 0
+  for (let bone = 0; bone < joints.length; bone++) {
+    for (let d = joints[bone].display; d; d = u(d + 4)) {
+      check(index < 256)
+      if (!parts.has(index++)) continue
+      const material = u(d + 8)
+      let t = u(material + 8)
+      // Optional highlights use generated reflection coordinates.
+      if (t && u(t + 64) & 15) t = 0
+      const surface = u(material + 12)
+      const color = t || !surface ? 0xffffff : u(surface + 4) >>> 8
+      const opacity = surface ? f(surface + 12) : 1
+      const key = t
+        ? [u(u(t + 76)), u(t + 52), u(t + 56), h(t + 60), f(t + 40), f(t + 44), u(t + 4), opacity].join(',')
+        : 'solid' + color + ',' + opacity
+      if (!groups.has(key)) {
+        check(groups.size < 96)
+        const tile = t
+          ? readTexture(dat, t)
+          : {
+              pixels: new Uint8Array([color >> 16, color >> 8, color, 255]),
+              width: 1,
+              height: 1,
+              scaleS: 0,
+              scaleT: 0,
+              offsetS: 0,
+              offsetT: 0,
+              wrapS: 0,
+              wrapT: 0,
+            }
+        groups.set(key, { tile, opacity, indices: [] })
+      }
+      const { indices, tile } = groups.get(key)
+      let count = 0
+      for (let po = u(d + 12); po; po = u(po + 4)) {
+        check(++count <= 256)
+        const sets = []
+        if ((h(po + 12) & 0x3000) === 0x2000) {
+          for (let a = u(po + 20); u(a); a += 4) {
+            check(sets.length < 10)
+            const set = []
+            for (let w = u(a); u(w); w += 8) {
+              const id = lookup.get(u(w))
+              check(id !== undefined && set.length < 24)
+              set.push([id, f(w + 4)])
+            }
+            // Four skin weights fit the GPU vertex format. Keep the largest.
+            if (set.length > 4) {
+              set.sort((a, b) => b[1] - a[1])
+              set.length = 4
+              const sum = set.reduce((n, pair) => n + pair[1], 0)
+              check(sum > 0)
+              for (const pair of set) pair[1] /= sum
+            }
+            sets.push(set)
+          }
+        } else {
+          sets.push([[bone, 1]])
+        }
+        const decl = []
+        for (let a = u(po + 8); u(a) !== 255; a += 24) {
+          check(decl.length < 20)
+          decl.push({
+            attr: u(a),
+            type: u(a + 4),
+            kind: u(a + 12),
+            scale: 2 ** -b[a + 16],
+            stride: h(a + 18),
+            start: u(a + 20),
+          })
+        }
+        let p = u(po + 16)
+        const end = p + h(po + 14) * 32
+        check(end <= b.length)
+        while (p < end) {
+          const op = b[p++] & 0xf8
+          if (!op) continue
+          const n = h(p),
+            base = positions.length / 3
+          p += 2
+          check(base + n <= 100000)
+          for (let i = 0; i < n; i++) {
+            let set = sets[0],
+              s = 0,
+              v = 0,
+              s2 = 0,
+              v2 = 0
+            const pos = new THREE.Vector3(),
+              normal = new THREE.Vector3(0, 1, 0)
+            for (const a of decl) {
+              if (!a.type) continue
+              if (a.type === 1) {
+                if (a.attr === 0) set = sets[b[p] / 3]
+                p += a.attr === 11 ? [2, 3, 4, 2, 3, 4][a.kind] : 1
+                continue
+              }
+              const addr = a.start + (a.type === 2 ? b[p] : h(p)) * a.stride
+              p += a.type - 1
+              const component = (j) => {
+                if (a.kind === 0) return b[addr + j] * a.scale
+                if (a.kind === 1) return dat.view.getInt8(addr + j) * a.scale
+                if (a.kind === 2) return h(addr + 2 * j) * a.scale
+                if (a.kind === 3) return dat.view.getInt16(addr + 2 * j) * a.scale
+                return f(addr + 4 * j)
+              }
+              if (a.attr === 9) pos.set(component(0), component(1), component(2))
+              if (a.attr === 10) normal.set(component(0), component(1), component(2))
+              if (a.attr === 14) {
+                s2 = component(0)
+                v2 = component(1)
+              }
+              if (a.attr === 13) {
+                s = component(0)
+                v = component(1)
+              }
+            }
+            check(set && set.length)
+            // Rigid points are joint-local. Blended points are already in bind space.
+            if (set.length === 1) {
+              const bind = joints[set[0][0]].bind
+              pos.applyMatrix4(bind)
+              normal.transformDirection(bind)
+            }
+            positions.push(pos.x, pos.y, pos.z)
+            normals.push(normal.x, normal.y, normal.z)
+            uv.push(
+              (s - tile.offsetS) * tile.scaleS,
+              (v - tile.offsetT) * tile.scaleT - (tile.wrapT === 2 ? 1 : 0),
+            )
+            decalUV.push(s2, v2)
+            for (let k = 0; k < 4; k++) {
+              boneIds.push(set[k]?.[0] || 0)
+              weights.push(set[k]?.[1] || 0)
+            }
+          }
+          // GX front faces use clockwise winding.
+          const tri = (a, b, c) => indices.push(base + a, base + c, base + b)
+          if (op === 0x80)
+            for (let i = 0; i + 3 < n; i += 4) {
+              tri(i, i + 1, i + 2)
+              tri(i, i + 2, i + 3)
+            }
+          if (op === 0x90) for (let i = 0; i + 2 < n; i += 3) tri(i, i + 1, i + 2)
+          if (op === 0x98) for (let i = 0; i + 2 < n; i++) tri(i + (i & 1), i + 1 - (i & 1), i + 2)
+          if (op === 0xa0) for (let i = 1; i + 1 < n; i++) tri(0, i, i + 1)
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry(),
+    indices = [],
+    materials = []
+  const batches = new Map()
+  const tiles = [...groups.values()]
+  check(tiles.length)
+  const map = atlas(tiles)
+  const rect = new Float32Array(uv.length * 2)
+  const decalRect = new Float32Array(uv.length * 2)
+  const wrapMode = new Uint8Array(uv.length)
+  for (const { tile, opacity, indices: points } of tiles) {
+    if (!batches.has(opacity)) batches.set(opacity, [])
+    const batch = batches.get(opacity)
+    for (const n of points) {
+      batch.push(n)
+      rect.set(tile.rect, n * 4)
+      if (tile.decal) decalRect.set(tile.decal.rect, n * 4)
+      wrapMode[n * 2] = tile.wrapS
+      wrapMode[n * 2 + 1] = tile.wrapT
+    }
+  }
+  for (const [opacity, batch] of batches) {
+    const mat = new THREE.MeshBasicMaterial({
+      map,
+      opacity,
+      alphaTest: 0.3,
+      transparent: opacity < 1,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+    mat.onBeforeCompile = lightShader
+    geometry.addGroup(indices.length, batch.length, materials.length)
+    for (const i of batch) indices.push(i)
+    materials.push(mat)
+  }
+  geometry.setAttribute('decalUV', new THREE.Float32BufferAttribute(decalUV, 2))
+  geometry.setAttribute('rect', new THREE.BufferAttribute(rect, 4))
+  geometry.setAttribute('decalRect', new THREE.BufferAttribute(decalRect, 4))
+  geometry.setAttribute('wrapMode', new THREE.BufferAttribute(wrapMode, 2))
+  check(indices.length > 0)
+  geometry.setIndex(indices)
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(boneIds, 4))
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4))
+  return { geometry, materials }
+}
+
+// FigaTree streams are little-endian inside a big-endian archive. Each run
+// header packs a 4-bit interpolation mode and a variable-length repeat count.
+function readCurve({ view, b, h, u }, track) {
+  let p = u(track + 8),
+    time = -view.getInt16(track + 2)
+  const end = p + h(track)
+  const quant = b[track + 5],
+    derivative = b[track + 6],
+    keys = []
+  check(end <= b.length)
+  function packed() {
+    let v = 0,
+      shift = 0
+    do {
+      check(p < end && shift < 28)
+      v |= (b[p] & 127) << shift
+      shift += 7
+    } while (b[p++] & 128)
+    return v
+  }
+  function number(fmt) {
+    const at = p
+    p += fmt === 0 ? 4 : fmt >= 96 ? 1 : 2
+    check(p <= end)
+    if (!fmt) return view.getFloat32(at, true)
+    const bits = fmt >> 5
+    const n =
+      bits === 1
+        ? view.getInt16(at, true)
+        : bits === 2
+          ? view.getUint16(at, true)
+          : bits === 3
+            ? view.getInt8(at)
+            : b[at]
+    return n * 2 ** -(fmt & 31)
+  }
+  while (p < end) {
+    const group = packed(),
+      mode = group & 15
+    check(mode >= 1 && mode <= 6 && group >> 4 < 2048)
+    for (let i = 0; i <= group >> 4; i++) {
+      // A slope-only opcode changes the previous key's outgoing tangent.
+      if (mode === 5) {
+        const slope = number(derivative)
+        if (keys.length) keys[keys.length - 1].slope = slope
+        continue
+      }
+      const value = number(quant),
+        slope = mode === 4 ? number(derivative) : 0
+      check(Number.isFinite(value) && Number.isFinite(slope) && keys.length < 2048)
+      keys.push({ mode, time, value, slope, incoming: slope })
+      if (p < end) time += packed()
+    }
+  }
+  check(keys.length)
+  return keys
+}
+
+function sample(keys, frame) {
+  let i = 0
+  while (i + 1 < keys.length && keys[i + 1].time <= frame) i++
+  const a = keys[i],
+    b = keys[i + 1]
+  if (!b || a.mode === 1 || a.mode === 6 || frame <= a.time) return a.value
+  const duration = b.time - a.time,
+    t = (frame - a.time) / duration
+  if (a.mode === 2) return a.value + (b.value - a.value) * t
+  const smooth = t * t * (3 - 2 * t)
+  return (
+    a.value + (b.value - a.value) * smooth + duration * t * (1 - t) * ((1 - t) * a.slope - t * b.incoming)
+  )
+}
+
+const clips = {
+  Wait1: 'idle',
+  Wait: 'idle',
+  Run: 'run',
+  JumpF: 'jump',
+  Fall: 'fall',
+  DamageN2: 'hit',
+  GuardOn: 'shield',
+  EscapeF: 'dodge',
+  Attack11: 'attack',
+  AttackS4S: 'special',
+  AttackS4: 'special',
+  AttackS41: 'special',
+  AttackS3S: 'attackSide',
+  AttackS31: 'attackSide',
+  AttackS3: 'attackSide',
+  AttackHi3: 'attackUp',
+  AttackLw3: 'attackDown',
+  AttackHi4: 'specialUp',
+  AttackLw4: 'specialDown',
+  AttackDash: 'specialSide',
+  Catch: 'grab',
+  CatchWait: 'holding',
+  CaptureWaitHi: 'held',
+  ThrowF: 'throw',
+  ThrowHi: 'throwUp',
+  ThrowLw: 'throwDown',
+}
+
+function readAnimations(bytes, joints, id) {
+  const actions = new Map()
+  let p = 0
+  while (p + 32 <= bytes.length && actions.size < 21) {
+    const dat = archive(bytes, p)
+    const { f, root, size, name } = dat
+    p += (size + 31) & ~31
+    const clipName = name.match(/_ACTION_(\w+)_figatree$/)?.[1]
+    let action = Object.hasOwn(clips, clipName) ? clips[clipName] : undefined
+    if (id === 'Ca') {
+      if (action === 'special') continue
+      if (clipName === 'SpecialN') action = 'special'
+    }
+    // Choose an unarmed clip when the side smash expects a separate item.
+    if (id === 'Pe' || id === 'Ns' || id === 'Lc') {
+      if (clipName === 'AttackDash') action = 'special'
+      if (clipName === (id === 'Pe' ? 'SpecialSJump' : 'SpecialS')) action = 'specialSide'
+    }
+    if (!action || actions.has(action)) continue
+    const duration = f(root + 8)
+    check(Number.isFinite(duration) && duration > 0)
+    // The rarer motion curves are only decoded when a player uses them.
+    actions.set(action, { duration, dat, jointCount: joints.length, channels: null })
+  }
+  check(actions.size === 21)
+  return actions
+}
+
+function readChannels(dat, jointCount, id) {
+  const { u, b, root } = dat
+  const fields = [null, 0, 1, 2, null, 6, 7, 8, 3, 4, 5]
+  const channels = []
+  const counts = u(root + 12)
+  let offset = u(root + 16)
+  for (let j = 0; j < jointCount && b[counts + j] !== 255; j++) {
+    const n = b[counts + j]
+    check(n <= 12)
+    for (let k = 0; k < n; k++, offset += 12) {
+      const field = fields[b[offset + 4]]
+      // The server moves the character. Mewtwo's extra helper joint
+      // puts the root step on joint 2 instead of joint 1.
+      if (field == null || j < (id === 'Mt' ? 3 : 2)) continue
+      channels.push({ j, field, keys: readCurve(dat, offset) })
+    }
+  }
+  return channels
+}
+
+// Align each fighter's visible extension with the server's contact tick.
+// Columns correspond to neutral jab and special, then up/down/side tilts,
+// up/down/side specials and catch. Use the initial extension for multi-hits.
+const contactFrames = {
+  Fx: [3, 14, 8, 8, 7, 11, 6, 4, 9],
+  Mr: [2.5, 13, 9, 5, 6, 10, 6, 9, 10],
+  Ca: [4, 55, 16, 11, 12, 27, 19, 10, 12],
+  Pk: [2.5, 16, 10, 7, 5, 14, 12, 8, 10],
+  Lg: [2.5, 13, 7, 5, 6, 10, 6, 4, 10],
+  Dk: [5, 22, 9, 7, 10, 15, 13, 9, 8],
+  Fc: [3, 14, 8, 8, 7, 12, 6, 4, 8],
+  Pr: [5.5, 15, 10, 11, 7, 8, 9, 10, 7],
+  Kb: [4, 13, 5, 5, 6, 18, 14, 16, 6],
+  Kp: [8, 31, 9, 14, 12, 19, 26, 14, 8],
+  Lk: [6.5, 15.5, 11, 14, 26, 13, 9, 8, 23],
+  Ms: [5.5, 11.5, 8, 8, 9, 13, 6, 14, 6],
+  Mt: [9, 18, 9, 6, 6, 9, 19, 11, 9],
+  Ns: [3.5, 7.5, 14, 4, 9, 12, 14, 21, 9],
+  Pe: [2.5, 6, 16, 12, 7, 16, 7, 7, 6],
+  Ss: [4, 12, 14, 9, 8, 19, 7, 10, 17],
+  Ys: [3, 14, 10, 8, 6, 14, 6, 8, 27],
+  Zd: [11, 16, 17, 5, 12, 14, 4, 9, 13],
+  Cl: [6, 15.5, 11, 14, 21, 13, 9, 8, 23],
+  Dr: [2.5, 12, 9, 5, 6, 10, 6, 9, 12],
+  Fe: [6.5, 13, 10, 9, 10, 15, 7, 16, 6],
+  Pc: [2.5, 16, 10, 7, 5, 10, 14, 8, 11],
+  Gn: [4, 15.5, 75, 11, 12, 27, 19, 10, 8],
+  Pp: [4, 14, 8, 8, 7, 16, 10, 11, 7],
+  Wf: [3, 15, 8, 8, 6, 11, 8, 4, 8],
+  Dd: [3, 17, 9, 4, 11, 39, 6, 10, 7],
+  Lz: [5, 29, 9, 14, 11, 25, 32, 10, 5],
+  Lc: [3, 12, 11, 3, 7, 20, 9, 21, 23],
+  Sn: [3, 12, 18, 6, 9, 18, 11, 16, 6],
+  De: [12, 46, 10, 8, 27, 22, 14, 23, 6],
+  Ts: [3, 12, 10, 7, 17, 22, 7, 15, 6],
+}
+
+// Server animation lengths and strike ticks, at sixty ticks per second.
+const timings = {
+  attack: [18, 4, 0],
+  attackUp: [20.4, 5, 2],
+  attackDown: [22.2, 6, 3],
+  attackSide: [21, 6, 4],
+  special: [32.4, 12, 1],
+  specialUp: [33, 5, 5],
+  specialDown: [37.2, 12, 6],
+  specialSide: [33, 10, 7],
+  grab: [24, 6, 8],
+}
+
+function actionKey(action, seconds, direction) {
+  if (action === 'grab' && seconds >= 0.4) return 'holding'
+  if (action !== 'attack' && action !== 'special' && action !== 'throw') return action
+  if (direction === 1) return action + 'Up'
+  if (direction === -1) return action + 'Down'
+  if (direction === 2 && action !== 'throw') return action + 'Side'
+  return action
+}
+
+function frameFor(id, action, seconds, duration) {
+  if (action === 'holding') return ((seconds - 0.4) * 60) % duration
+  if (action === 'held' || action === 'idle' || action === 'run' || action === 'fall')
+    return (seconds * 60) % duration
+  if (Object.hasOwn(timings, action)) {
+    const [total, impact, column] = timings[action]
+    const tick = seconds * 60
+    const strike = Math.min(duration, contactFrames[id][column])
+    if (tick < impact) return (strike * tick) / impact
+    const recovery = Math.min(1, (tick - impact) / (total - impact))
+    return strike + (duration - strike) * recovery
+  }
+  if (action.startsWith('throw')) return duration * Math.min(1, seconds / 0.32)
+  if (action === 'dodge') return duration * Math.min(1, seconds / 0.25)
+  return Math.min(duration, seconds * 60)
+}
+
+function buildModel(id, dat, metadata, skeletonData, actions, index, size, hat) {
+  const { joints } = skeletonData
+  check(id !== 'Dk' || joints.length >= 71)
+  const visible = visibleParts(metadata, id, index)
+  // The main model has fourteen parts before the independent hat pieces.
+  if (hat) for (const part of hat.parts) visible.add(14 + part)
+  const { geometry, materials } = drawGroups(dat, visible, skeletonData)
+  const cape = { Ms: 44, Fe: 46, Gn: 37 }[id]
+  check(!cape || cape + 14 < joints.length)
+  check(id !== 'Pe' || joints.length > 62)
+  check(id !== 'Sn' || joints.length > 53)
+  function create() {
+    const object = new THREE.Group()
+    const mesh = new THREE.SkinnedMesh(geometry, materials)
+    const bones = joints.map(() => new THREE.Bone())
+    const values = joints.map((j) => j.initial.slice())
+    for (let i = 0; i < joints.length; i++) {
+      const parent = joints[i].parent
+      const node = parent < 0 ? mesh : bones[parent]
+      node.add(bones[i])
+    }
+    const rig = new THREE.Skeleton(
+      bones,
+      joints.map((j) => j.inverse),
+    )
+    mesh.bind(rig, new THREE.Matrix4())
+    object.add(mesh)
+
+    function pose(action, seconds = 0, moveDir = 0) {
+      const key = actionKey(action, seconds, moveDir)
+      const clip = actions.get(key) || actions.get('idle')
+      clip.channels ??= readChannels(clip.dat, clip.jointCount, id)
+      const frame = frameFor(id, key, seconds, clip.duration)
+      for (let i = 0; i < joints.length; i++) {
+        const initial = joints[i].initial
+        for (let j = 0; j < 9; j++) values[i][j] = initial[j]
+      }
+      for (const { j, field, keys } of clip.channels) values[j][field] = sample(keys, frame)
+      // The native engine simulates the tie after animation. Keep its chain
+      // hanging from the collar in torso space instead of through the chin.
+      if (id === 'Dk') {
+        values[66][0] = 0.3 + 0.035 * Math.sin(seconds * 6)
+        for (let i = 67; i <= 70; i++) values[i][0] = 0.08
+      }
+      if (id === 'Pe' && action === 'idle') {
+        // Keep the skirt spread around the hips at rest.
+        for (let k = 19; k < 62; k += 6) values[k][0] -= 0.28
+      }
+      if (id === 'Sn' && (action === 'attack' || action === 'special')) {
+        // Preserve the punch stretch without compounding the glove's
+        // enlargement down every finger of Three's hierarchical skeleton.
+        for (const palm of [26, 42]) {
+          for (let k = palm - 2; k <= palm + 11; k++) {
+            for (let axis = 3; axis <= 5; axis++) {
+              values[k][axis] = Math.min(values[k][axis], k > palm ? 1 : 1.28)
+            }
+          }
+        }
+      }
+      // The native game moves the cape after applying the character's pose.
+      // Add a travelling ripple down the centre and both side chains.
+      if (cape && (action === 'run' || action === 'idle')) {
+        const moving = action === 'run'
+        const phase = seconds * (moving ? 13 : 4)
+        for (let i = 0; i < 3; i++) {
+          const k = cape + i * 5
+          if (moving && id !== 'Gn') values[k + 1][0] -= 0.26
+          for (let j = 1; j < 4; j++) {
+            values[k + j][0] += (moving ? 0.16 : 0.038) * Math.sin(phase - 1.35 * j + 0.25 * i)
+          }
+        }
+      }
+      for (let i = 0; i < bones.length; i++) {
+        const v = values[i],
+          bone = bones[i]
+        bone.rotation.set(v[0], v[1], v[2], 'ZYX')
+        bone.scale.set(v[3], v[4], v[5])
+        bone.position.set(v[6], v[7], v[8])
+      }
+    }
+    pose('idle', 0)
+    if (!size.scale) {
+      mesh.updateMatrixWorld(true)
+      mesh.computeBoundingBox()
+      const bounds = mesh.boundingBox
+      check(bounds.max.y > bounds.min.y)
+      size.scale = 1.7 / (bounds.max.y - bounds.min.y)
+      size.offset = -bounds.min.y * size.scale
+    }
+    const { scale, offset } = size
+    mesh.scale.setScalar(scale)
+    mesh.position.y = offset
+    // A dynamic box would require CPU skinning every vertex. Give all
+    // clips room to extend, while skipping actors behind the camera.
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (0.85 - offset) / scale, 0), 5 / scale)
+    return { object, pose, dispose: () => rig.dispose() }
+  }
+  // Instances only own their pose. Release the shared GPU data on file reset.
+  create.dispose = () => {
+    geometry.dispose()
+    materials[0].map.dispose()
+    for (const material of materials) {
+      material.dispose()
+    }
+  }
+  return create
+}
+
+// Alternate costumes may have their own geometry, bind poses and props.
+// All colors of one fighter share the decoded action curves. Keep a model
+// alive while any player uses it, then release its GPU resources promptly.
+export async function loadFighter(read, id) {
+  const variants = costumes(id, true)
+  check(variants.length)
+  const [model, data, animationBank] = await Promise.all(
+    ['Nr', '', 'AJ'].map((suffix) => read('Pl' + id + suffix + '.dat')),
+  )
+  const primary = archive(model)
+  const skeleton = readJoints(primary)
+  const metadata = archive(data)
+  const actions = readAnimations(animationBank, skeleton.joints, id)
+  const size = {}
+  const base = buildModel(id, primary, metadata, skeleton, actions, 0, size)
+  const models = new Map()
+  let closed = false
+
+  function release(entry) {
+    if (--entry.users > 0) return
+    models.delete(entry.index)
+    entry.create?.dispose()
+  }
+
+  function acquire(index) {
+    const current = models.get(index)
+    if (current) {
+      current.users++
+      return current
+    }
+    const entry = { index, users: 1 }
+    models.set(index, entry)
+    entry.loading = (async () => {
+      const name = 'Pl' + id + variants[index].id + '.dat'
+      const bytes = await read(name, false)
+      if (!entry.users || closed) return
+      const dat = archive(bytes)
+      const hat = id === 'Pr' ? puffHat(dat, metadata, index) : null
+      const rig = readJoints(dat, hat)
+      check(rig.joints.length >= skeleton.joints.length)
+      entry.create = buildModel(id, dat, metadata, rig, actions, index, size, hat)
+    })()
+    return entry
+  }
+
+  function create(index = 0) {
+    if (!index || !Number.isInteger(index) || !variants[index]) return base()
+    const entry = acquire(index)
+    const initiallyLoaded = !!entry.create
+    let current = (entry.create || base)()
+    const object = current.object
+    let disposed = false
+    let action = 'idle',
+      time = 0,
+      direction = 0
+    const ready = entry.loading
+      .then(() => {
+        if (disposed || closed || !entry.create) return false
+        if (!initiallyLoaded) {
+          const next = entry.create()
+          next.pose(action, time, direction)
+          current.dispose()
+          object.clear()
+          object.add(next.object.children[0])
+          current = next
+        }
+        return true
+      })
+      .catch(() => false) // A retail peer can lack an Akaneia color.
+    return {
+      object,
+      ready,
+      pose(next, seconds, moveDir) {
+        action = next
+        time = seconds
+        direction = moveDir
+        current.pose(action, time, direction)
+      },
+      dispose() {
+        if (disposed) return
+        disposed = true
+        current.dispose()
+        release(entry)
+      },
+    }
+  }
+  create.dispose = () => {
+    if (closed) return
+    closed = true
+    for (const entry of models.values()) {
+      entry.create?.dispose()
+      entry.create = null
+    }
+    models.clear()
+    base.dispose()
+  }
+  return create
+}

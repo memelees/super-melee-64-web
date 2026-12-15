@@ -1,0 +1,27 @@
+{
+  "name": "super-melee-64-arena",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "test:room": "node tools/eight.mjs",
+    "test:browser": "node tools/browsers.mjs",
+    "test:world": "node tools/world-room.mjs",
+    "test:explore": "node tools/world-browsers.mjs",
+    "build": "node tools/pages.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "three": "^0.180.0",
+    "ws": "^8.23.2"
+  },
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "peerjs": "1.5.5",
+    "playwright-core": "^1.66.0"
+  }
+}
