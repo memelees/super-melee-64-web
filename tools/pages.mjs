@@ -20,6 +20,8 @@ const files = [
   'subactions',
   'duel',
   'melee',
+  'native-battle',
+  'native-runtime',
   'specials',
   'bob',
   'controls',
@@ -96,12 +98,24 @@ if (adventure) {
     await copyFile(adventure + '/' + file, to + 'engine/' + file)
   }
 }
+const melee = process.env.MELEE_BUILD
+if (adventure && melee) {
+  const code = await readFile(melee + '/battle.js', 'utf8')
+  const wasm = await readFile(melee + '/battle.wasm')
+  if (!code.includes('_battleStep') || !WebAssembly.validate(wasm)) throw Error('Invalid Melee build')
+  await writeFile(to + 'engine/battle.js', code + '\nexport default MeleeRuntime\n')
+  await writeFile(to + 'engine/battle.wasm', wasm)
+  await mkdir(to + 'melee')
+  for (const name of ['NOTICES.txt', 'GPL-2.0.txt', 'README.md'])
+    await copyFile(root + 'melee/' + name, to + 'melee/' + name)
+}
 const html = (await readFile(root + 'public/index.html', 'utf8'))
   .replace(
     '<html lang="en">',
     '<html lang="en" data-host="pages"' +
       (patch ? ' data-akaneia' : '') +
       (adventure ? ' data-adventure' : '') +
+      (adventure && melee ? ' data-native' : '') +
       '>',
   )
   .replace(

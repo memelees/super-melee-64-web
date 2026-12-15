@@ -5,7 +5,10 @@ import { shortTag } from './protocol.js'
 import { PagesSocket } from './pages.js'
 const pages = document.documentElement.dataset.host === 'pages'
 const hasAdventure = document.documentElement.hasAttribute('data-adventure')
-let adventure
+let adventure, battle
+const native =
+  document.documentElement.hasAttribute('data-native') &&
+  new URLSearchParams(location.search).get('native') !== '0'
 const patchEnabled = pages && document.documentElement.hasAttribute('data-akaneia')
 import * as THREE from 'three'
 import { SUMMITS, MAPS, DT, stepPlayer, PROFILES } from './sim.js'
@@ -21,7 +24,7 @@ const $ = (id) => document.getElementById(id)
 if (patchEnabled) {
   $('disc').querySelector('small').textContent = 'US Rev 2 · ISO or GCM'
   $('setup').querySelector('p').textContent =
-    'Drop both games here. Akaneia adds seven fighters automatically with a 25 MB download.'
+    'Drop both games here. Akaneia adds seven fighters automatically with a 33 MB download.'
 }
 const params = new URLSearchParams(location.search)
 const message = (el, msg) => {
@@ -190,6 +193,20 @@ async function prepare(saved = false) {
         ? 'Saved Melee roster. Clear files and choose both games again to add Akaneia.'
         : 'Akaneia couldn’t load. You can play Melee now or clear files and retry with a clean US Rev 2 disc.',
     )
+  if (native) {
+    progress(true, 'Preparing Melee engine…')
+    try {
+      const { loadBattle } = await import('./native-runtime.js')
+      battle = await loadBattle(disc)
+    } catch (e) {
+      console.warn('Native Melee could not load', e)
+      message(
+        $('patchWarning'),
+        'Using browser controls. ' +
+          (saved ? 'Reopen both games to add native Melee.' : 'Reload to retry native Melee.'),
+      )
+    }
+  }
   menuArt = css
   damage = await loadDamage(read, $('player'))
   fighters = expanded ? [...roster, ...extraRoster] : roster
@@ -274,6 +291,10 @@ async function choose(files) {
         const report = (label) => progress(true, label)
         const input = patchEnabled ? await autoAkaneia(file, report) : pages ? file : await autoAkaneia(file)
         disc = await readDisc(input)
+        if (native && input !== file) {
+          const original = await readDisc(file)
+          disc.cache.set('@baseCommon', await original.read('PlCo.dat'))
+        }
         slot('disc', file)
       }
     } catch (e) {
@@ -508,6 +529,7 @@ $('play').onclick = () => {
         stock: damage.stock,
         damage,
         cache: disc.cache,
+        battle,
         tag: shortTag($('nickname').value.trim() || $('nickname').placeholder),
         room,
         solo,

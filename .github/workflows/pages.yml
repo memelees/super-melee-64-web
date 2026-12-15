@@ -9,7 +9,39 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  build:
+  fighters:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compile Melee and 3D controls from pinned source
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        shell: bash
+        run: |
+          brew list --versions llvm@22 || brew install llvm@22
+          export LLVM_ROOT="$(brew --prefix llvm@22)"
+          git init -q "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          git fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          git checkout --quiet --detach FETCH_HEAD
+          ./emsdk install 3.1.64
+          ./emsdk activate --embedded 3.1.64
+          source ./emsdk_env.sh
+          "$GITHUB_WORKSPACE/melee/build.sh" "$RUNNER_TEMP/fighters"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fighters
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/fighters/battle.js
+            ${{ runner.temp }}/fighters/battle.wasm
+  campaign:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
@@ -37,9 +69,38 @@ jobs:
           ./emsdk activate --embedded 3.1.64
           source ./emsdk_env.sh
           "$GITHUB_WORKSPACE/engine/build.sh" "$RUNNER_TEMP/adventure"
-      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campaign
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/adventure/build/us_pc/sm64coopdx.js
+            ${{ runner.temp }}/adventure/build/us_pc/sm64coopdx.data
+            ${{ runner.temp }}/adventure/build/us_pc/sm64coopdx.wasm
+  build:
+    needs: [campaign, fighters]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/engines
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xdelta3
+          command -v 7z || sudo apt-get install -y --no-install-recommends p7zip-full
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
         env:
-          ADVENTURE_BUILD: ${{ runner.temp }}/adventure/build/us_pc
+          ADVENTURE_BUILD: ${{ runner.temp }}/engines/campaign
+          MELEE_BUILD: ${{ runner.temp }}/engines/fighters
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

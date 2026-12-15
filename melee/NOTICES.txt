@@ -1,0 +1,114 @@
+# Licensing
+
+This repository contains code under three different situations. Read all
+three before redistributing any part of it.
+
+## 1. Game code — NOT licensed
+
+`src/melee/` and `src/sysdolphin/` are a decompilation of Super Smash Bros.
+Melee, derived from [doldecomp/melee](https://github.com/doldecomp/melee) and
+adapted here to a 64-bit little-endian data model.
+
+Super Smash Bros. Melee is copyright Nintendo / HAL Laboratory. The upstream
+decompilation project publishes no license, and neither this repository nor
+its authors can grant one. **No permission to copy, modify or redistribute
+this code is offered or implied.**
+
+The GPL in `COPYING` does not, and cannot, apply to this code. Because these
+files cannot be relicensed, the repository as a whole is not distributable
+under the GPL — only the port code in section 2 is.
+
+No game assets are contained in this repository. Textures, audio, models,
+text, and the two HSD font atlases are all read at runtime from a disc image
+the user supplies; see `src/pc/discfont.c`.
+
+## 2. Port code — GPL-3.0-or-later
+
+`src/pc/`, `tools/`, `platforms/`, `cmake/` and `.github/` are original work
+for this port.
+
+    Copyright (C) 2026 the melee-pc contributors
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+The full text is in [`COPYING`](COPYING).
+
+## 3. Third-party components
+
+- `extern/aurora/` — aurora, MIT. See `extern/aurora/LICENSE`.
+- `resources/font.ttf`, `resources/font-bold.ttf` — Liberation Sans, SIL Open
+  Font License. See `resources/FONT-LICENSE.txt`.
+- `platforms/android/app/src/main/java/org/libsdl/` — SDL3, zlib license.
+- Dawn, SDL3, nod, RmlUi and the other dependencies are fetched at build time
+  under their own licenses.
+
+MIT, zlib and the SIL OFL are all GPL-3.0 compatible, so combining them with
+the port code in section 2 is fine.
+The MIT License
+
+Copyright (c) 2022 Luke Street
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+The pc_*.c files in this directory are copied from musl libc
+(https://git.musl-libc.org/cgit/musl/, src/math/ and src/internal/libm.h),
+with the functions renamed to a pc_ prefix. musl as a whole is licensed
+under the following standard MIT license:
+
+----------------------------------------------------------------------
+Copyright © 2005-2020 Rich Felker, et al.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+----------------------------------------------------------------------
+
+The math library code (src/math/*) is Copyright © 1993,2004 Sun
+Microsystems or Copyright © 2003-2009 Bruce D. Evans and labelled as
+such in comments in the individual source files; all have been licensed
+under extremely permissive terms (the notices are preserved in each file).
+
+The pc_rank_exp.c and pc_rank_sqrt.c additions are from musl v1.1.15
+(src/math/exp.c and sqrt.c), with exported symbols renamed and an unsigned
+exponent shift used in sqrt to avoid shifting a negative signed value.

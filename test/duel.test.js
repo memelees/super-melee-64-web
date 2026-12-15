@@ -374,3 +374,30 @@ test('a rushing fighter who has already crossed the target launches it in the tr
   assert.equal(b.m.percent, 10)
   assert(b.m.vz > 0)
 })
+
+test('a skipped first laser sweep is recovered once and cannot hit after a successful dodge', () => {
+  for (const dropped of [false, true]) {
+    const { a, b, step } = game()
+    step()
+    const first = { ...hit(51, 3, 1), growth: 0, base: 0 }
+    a.duel.tick(a.m, [first])
+    if (!dropped) {
+      b.m.invincible = true
+      b.receive(packet(a), 5, 1, 0, 0, 0, 0)
+      b.duel.tick(b.m)
+      b.m.invincible = false
+    }
+    // The next sweep is already beyond this defender. Its packet protects
+    // the first sweep only when the receiver observes a sequence gap.
+    const next = { ...first, az: 240, bz: 380 }
+    a.duel.tick(a.m, [next])
+    b.receive(packet(a), 5, 1, 0, 0, 0, 0)
+    const received = b.duel.remote(1)
+    assert.equal(received.hits.length, dropped ? 2 : 1)
+    b.duel.tick(b.m)
+    assert.equal(b.m.percent, dropped ? 3 : 0)
+    step([next])
+    step()
+    assert.equal(b.m.percent, dropped ? 3 : 0)
+  }
+})

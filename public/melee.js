@@ -4,8 +4,8 @@ import { makeDuel } from './duel.js'
 import { controller } from './fighter-step.js'
 import { article } from './articles.js'
 
-export function adventureCombat(factories, cache, damage, identity, transform) {
-  let fighter, current
+export function adventureCombat(factories, cache, damage, identity, transform, battle) {
+  let fighter, current, costume
   const duel = makeDuel(factories, cache)
   const local = (slot) => (slot ? duel.remote(slot) : current?.state)
   window.__sm64Effects = (slot) => local(slot)?.effects || []
@@ -15,7 +15,8 @@ export function adventureCombat(factories, cache, damage, identity, transform) {
   }
   window.__sm64Fight = (view, strike, floorAt, nearest, blocked) => {
     const mine = identity()
-    if (mine.fighter !== fighter) {
+    if (mine.fighter !== fighter || (battle && mine.costume !== costume)) {
+      costume = mine.costume
       fighter = mine.fighter
       const previous = current?.state
       const percent = previous?.percent || 0
@@ -24,6 +25,8 @@ export function adventureCombat(factories, cache, damage, identity, transform) {
         factories[fighter],
         fightingData(cache.get('Pl' + fighter + '.dat')),
         sound,
+        battle?.(fighter),
+        costume,
       )
       current.state.percent = percent
       if (previous?.swapped) {

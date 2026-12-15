@@ -38,6 +38,10 @@ individual libraries. Keep them with the engine. The [original native project](h
 limits its release assets to reviewed sources and build kits and excludes
 locally built engine binaries. Its GPL grant covers its original contributions.
 
+## Melee engine
+
+The [upstream licence notice](melee/NOTICES.txt) identifies Melee-PC's port code as GPL-3.0-or-later and excludes the decompiled game code under `src/melee/` and `src/sysdolphin/`. The notice grants no permission to redistribute that code. The compiled simulation includes both components. This project supplies the [adapter and matching source instructions](melee/README.md). The original browser additions are dated 15 December 2026. See also the [PowerPC interpreter licence](melee/GPL-2.0.txt).
+
 ## Other material
 
 Third-party code, patch context, characters, game data, music and trademarks

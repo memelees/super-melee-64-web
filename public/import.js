@@ -62,7 +62,9 @@ export async function readDisc(file) {
     const name = dec.decode(names.subarray(start, end))
     const offset = fst.getUint32(p + 4),
       bytes = fst.getUint32(p + 8)
+    // Melee has separate /audio and /audio/us banks with identical basenames.
     if (!entries.has(name)) entries.set(name, { offset, bytes })
+    else if (/\.(ssm|sem)$/.test(name)) entries.set('@us/' + name, { offset, bytes })
   }
   check(entries.has('PlFxNr.dat') && entries.has('MnSlChr.usd'), bad)
   const read = async (name, cacheResult = true) => {
@@ -76,7 +78,11 @@ export async function readDisc(file) {
     if (cacheResult) cache.set(name, data)
     return data
   }
-  return { read, cache }
+  return {
+    read,
+    cache,
+    directory: { header: new Uint8Array(h.buffer), table: names, entries, size: file.size },
+  }
 }
 
 // CI8 portraits from the character-select texture animation.

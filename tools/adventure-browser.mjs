@@ -101,6 +101,12 @@ async function enter(url, host, id, costume) {
   const p = await context.newPage()
   p.setDefaultTimeout(75000)
   p.on('pageerror', (e) => errors.push(e.message))
+  p.on('console', (m) => {
+    if (
+      /Native fighter unavailable|Native Melee could not load|Using browser fighter controls/.test(m.text())
+    )
+      errors.push(m.text())
+  })
   await p.goto(url)
   assert(await p.locator('html[data-adventure]').count(), 'Build dist with ADVENTURE_BUILD set')
   await p.locator('#browse:enabled').waitFor()
@@ -203,6 +209,14 @@ try {
       ),
     ),
   )
+  if (await host.locator('html[data-native]').count()) {
+    for (const page of [guest, host]) {
+      const state = await page.evaluate(() => [window.__sm64Pose(0).motion, window.__sm64Pose(1).animation])
+      assert.equal(state[0], 14, 'Expected native wait state')
+      assert.ok(Number.isInteger(state[1]), 'Missing peer animation index')
+    }
+    console.log('Both native Melee engines are running and exchanging animation indices.')
+  }
   await guest.keyboard.down('ShiftLeft')
   await guest.waitForFunction((hold) => window.__sm64Pose(0)?.pose === hold, POSE.hold)
   await guest.keyboard.up('ShiftLeft')

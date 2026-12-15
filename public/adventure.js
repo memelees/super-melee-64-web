@@ -22,6 +22,7 @@ export function startAdventure({
   stock,
   damage,
   cache,
+  battle,
   tag,
   fighter,
   costume,
@@ -54,6 +55,7 @@ export function startAdventure({
       }
       setFighter(id, costume)
     },
+    battle,
   )
   const key = saveKey(room, solo)
   let state,

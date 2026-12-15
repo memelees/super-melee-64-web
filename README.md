@@ -34,9 +34,9 @@ Walk across the bridge, run into the front doors and take the stairs to the left
 
 **Grabs.** Press Left Shift near another player. Attack to pummel, steer to throw forward or backward, or press Q or E to throw up or down. Grab a crate or a boss and press grab again to throw. To throw Bowser, grab his tail and circle the stick or WASD before releasing. Move the pointer and click **Controls** for in-game help.
 
-**How close is it to desktop?** Adventure reads movement stats, skeletal animations, hit and hurt volumes, attack timing, throw data and projectile properties from your disc. The browser implements the fighter state changes and special moves in JavaScript. It reuses the desktop crossover’s two fighter steps per world update, scale, camera-relative steering and 3D targeting rules. The WebAssembly host handles the campaign, including enemies, doors, hazards, swimming, wing-cap flight, carried objects, native boss mechanics and star collection.
+**Native fighters.** Adventure runs the Melee action and physics code in a second WebAssembly module. The same 3D movement code used by Smash Royale steers the fighter. The browser reads each attack, move frame and projectile from the running simulation. Two Melee ticks run for each course update. Select **Clear files** and reopen both games once if your remembered import predates this engine. Your campaign save is separate.
 
-This is a playable approximation of the desktop Melee engine. Some special branches, charge levels, cancels, throws, projectiles and hit reactions differ. Kirby lacks copied abilities, Popo fights without Nana, and Egg Lay briefly immobilizes the target. Some held props and effects use simplified visuals. Fighters can draw in front of translucent scenery. Campaign enemies obey their usual interaction rules. Select **Free roam** or **Battle royale** to fight CPU opponents.
+**What differs from desktop.** The Mario engine resolves terrain, scripted actions and enemy behavior. The browser handles network damage, hitstun, confirmed grabs and throws. Remote players and course enemies are outside the local Melee match, so homing, copied abilities and other opponent-dependent moves can differ. Projectile paths and Nana's position sometimes diverge. The renderer shows one fighter per player and simplified item effects. See the [engine and comparison results](melee/README.md). The previous browser controller is available with [native=0](https://memelees.github.io/super-melee-64-web/?mode=adventure&native=0).
 
 ## Playing together on GitHub Pages
 
@@ -46,7 +46,7 @@ Free roam and Battle royale support up to 32 fighters per area including CPUs. U
 
 ### Automatic Akaneia roster
 
-Choose a US Mario cartridge image (Z64, V64 or N64) and a clean US Melee 1.02 disc (ISO or GCM). The browser downloads about 25 MB of patch instructions from this site and applies them in a background worker. Look for **Akaneia 1.0.1 · 31 fighters**. The seven additions are Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. You can also choose an already patched Akaneia 1.0.1 ISO to skip the download.
+Choose a US Mario cartridge image (Z64, V64 or N64) and a clean US Melee 1.02 disc (ISO or GCM). The browser downloads about 33 MB of patch instructions from this site and applies them in a background worker. Look for **Akaneia 1.0.1 · 31 fighters**. The seven additions are Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. You can also choose an already patched Akaneia 1.0.1 ISO to skip the download.
 
 The importer adds the menus, fighter files and costumes needed by the browser game in memory. Your files stay on your device and the ISO is unchanged. You can select **Remember files here** to reopen the roster without reapplying the patch. If you saved the earlier 24-fighter roster, choose **Clear files** and select both games once to upgrade. If the patch is unavailable or fails verification, the standard 24 fighters remain playable.
 
@@ -122,20 +122,22 @@ Treat the default browser host as trusted. A modified host can falsify outcomes.
 
 ## Build a static site
 
-Use Node 22+, Git, Python 3, GNU Make, a C toolchain, curl, 7z and xdelta3. To include Adventure, first activate Emscripten 3.1.64. See the [workflow](.github/workflows/pages.yml) for the pinned dependencies and [distribution notes](LICENSING.md) for upstream scope. Use an empty temporary directory outside this checkout. No game images are needed for compilation.
+Use Node 22+, Git, Python 3, GNU Make, a C toolchain, curl, 7z and xdelta3. To include Adventure, first activate Emscripten 3.1.64. The [fighter build](melee/README.md) also uses LLVM 22. See the [workflow](.github/workflows/pages.yml) for the pinned dependencies and [distribution notes](LICENSING.md) for upstream scope. Use an empty temporary directory outside this checkout. No game images are needed for compilation.
 
 ```sh
 npm ci --ignore-scripts
 scratch=$(mktemp -d)
 ./engine/build.sh "$scratch/coop"
+./melee/build.sh "$scratch/fighters"
+export MELEE_BUILD="$scratch/fighters"
 export ADVENTURE_BUILD="$scratch/coop/build/us_pc"
 npm run build
 python3 -m http.server 8751 --bind 127.0.0.1 --directory dist
 ```
 
-Serve `dist/` over HTTPS or localhost. Omit `ADVENTURE_BUILD` for the two fighting modes alone. Run `npm run build:base` with that variable unset to omit both the engine and the Akaneia patch. Generated third-party files stay outside version control.
+Serve `dist/` over HTTPS or localhost. Omit the Melee build and `MELEE_BUILD` to use the fallback controller. Omit `ADVENTURE_BUILD` for the two fighting modes alone. Run `npm run build:base` with that variable unset to omit both the engine and the Akaneia patch. Generated third-party files stay outside version control.
 
-The Pages build downloads [Team Akaneia’s 1.0.1 builder](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1) or uses an existing builder archive specified by `AKANEIA_BUILDER`. It verifies the archive and delta, removes secondary compression and keeps 11 independent VCDIFF windows. No game image is used in the build. The 25,230,809-byte delta is verified against a pinned SHA-256 digest and served separately from the source. The browser verifies the delta, each reconstructed window and the final 110-file roster. The patch remains third-party material. See [notices](NOTICES.md).
+The Pages build downloads [Team Akaneia’s 1.0.1 builder](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1) or uses an existing builder archive specified by `AKANEIA_BUILDER`. It verifies the archive and delta, removes secondary compression and keeps 13 independent VCDIFF windows. No game image is used in the build. The 33,074,991-byte delta is verified against a pinned SHA-256 digest and served separately from the source. The browser verifies the delta, each reconstructed window and the final 119-file roster. The patch remains third-party material. See [notices](NOTICES.md).
 
 The output uses relative URLs, including invite links, worker scripts and the locally bundled Three.js and PeerJS libraries. The [Pages workflow](.github/workflows/pages.yml) tests the code and publishes that allowlisted directory on pushes to main. Keep all game images and extracted data outside the repository.
 

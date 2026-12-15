@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { POSE } from './moves.js'
+import { POSE, renderPose } from './moves.js'
 import { makeAdventureEffects } from './adventure-effects.js'
 
 // Layout of AdventureView in engine/fighters.inc.c. The iframe calls us
@@ -99,14 +99,16 @@ function releaseTint(actor) {
   actor.tinted = actor.original = actor.translucent = null
 }
 
-function animate(actor, tick, pose, direction, speed) {
+function animate(actor, tick, pose, direction, speed, slot) {
   const obj = actor.model.object
   actor.shield.visible = pose === POSE.shield
   if (pose >= POSE.idle) {
     // During Melee control the last field holds the engine's exact 60 Hz
     // animation frame, including hitlag, startup and recovery.
     actor.pose = pose
-    actor.model.pose(pose, speed, direction)
+    const state = window.__sm64Pose?.(slot)
+    const indexed = state && state.pose === pose && Number.isInteger(state.animation)
+    actor.model.pose(indexed ? renderPose(state) : pose, indexed ? state.frame : speed, direction)
     obj.position.set(0, 0, 0)
     obj.rotation.x = 0
     return
@@ -220,7 +222,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       actor.root.visible = true
       actor.root.matrix.fromArray(data, p + 8).scale(size)
       actor.root.matrixWorldNeedsUpdate = true
-      animate(actor, tick, data[p + 4], data[p + 5], data[p + 7])
+      animate(actor, tick, data[p + 4], data[p + 5], data[p + 7], slot)
       fade(actor, opacity)
       // During a join the engine can create the player before the initial
       // Lakitu camera cuts to them. Wait for its first in-front pose.

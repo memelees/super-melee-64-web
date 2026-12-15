@@ -4,12 +4,12 @@ import { readDisc } from './import.js'
 
 // Original 8 MiB window indices in Team Akaneia's v1.0.1 release.
 // The first supplies the new filesystem table, the others the menus,
-// additional costumes, fighters and animations requested by packOverlay.
-export const windowIds = [0, 82, 83, 115, 116, 117, 118, 119, 120, 121, 122]
+// fighter tables, effects, costumes and animations requested by packOverlay.
+export const windowIds = [0, 82, 83, 84, 106, 115, 116, 117, 118, 119, 120, 121, 122]
 const windowSize = 8388608
-export const patchFile = 'akaneia-1.0.1-dc6f7c9e.vcdiff'
-export const patchLength = 25230809
-export const patchSHA256 = 'dc6f7c9ea38d8079ea76d824fe48f77246e7925ecd2a38f2b6b90f3145010c8c'
+export const patchFile = 'akaneia-1.0.1-e9c162fc.vcdiff'
+export const patchLength = 33074991
+export const patchSHA256 = 'e9c162fc4c1f88e67db569c9c7ac1de77d4e674327f8e6a7b08b8834d07c2e60'
 
 export async function applyPatch(file, delta, progress) {
   if (delta.byteLength !== patchLength || (await checksum(delta)) !== patchSHA256)

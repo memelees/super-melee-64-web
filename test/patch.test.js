@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openAsBlob } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { autoAkaneia, checksum, overlaySHA256 } from '../public/akaneia.js'
+import { autoAkaneia, checksum, overlayNames, overlaySHA256, packOverlay } from '../public/akaneia.js'
+import { readDisc } from '../public/import.js'
 import { applyPatch, patchFile } from '../public/patch.js'
 import { decodeDelta } from '../public/vcdiff.js'
 
@@ -43,10 +44,20 @@ test('wrong source bytes, corrupt sections and invalid downloads never form an o
 })
 
 const { MELEE_ISO, AKANEIA_ISO } = process.env
+test('the overlay includes native fighter archives without duplicating retail entries', () => {
+  assert.equal(new Set(overlayNames).size, overlayNames.length)
+  for (const name of ['PlCo.dat', 'MxDt.dat']) assert(overlayNames.includes(name))
+  for (const id of ['Wf', 'Dd', 'Lz', 'Lc', 'Sn', 'De', 'Ts']) {
+    assert(overlayNames.includes('Ef' + id + 'Data.dat'))
+    assert(overlayNames.includes('Pl' + id + '.dat'))
+  }
+})
 if (AKANEIA_ISO)
-  test('prepatched input skips the worker', async () => {
+  test('prepatched input skips the worker and produces the same verified local overlay', async () => {
     const input = await openAsBlob(AKANEIA_ISO)
     assert.equal(await autoAkaneia(input, assert.fail), input)
+    const { read } = await readDisc(input)
+    assert.equal(await checksum(await packOverlay(read)), overlaySHA256)
   })
 if (MELEE_ISO && process.env.TEST_PATCH)
   test('the retail disc and Pages delta reproduce the complete verified overlay', async () => {

@@ -8,6 +8,7 @@ static struct {
     float x, y, z, yaw, intended, stick, grounded, vx, vy, vz;
     float playable, level, area, coins, lives, health, wallX, wallZ, tick;
     float control, defense, pound, jump, relocate, vanish, nativeHurt, floorY, act;
+    float cameraYaw, stickX, stickY;
 } fighterStep;
 static float adventureIncoming;
 static int adventureWall;
@@ -108,7 +109,10 @@ static void adventure_movement(struct MarioState *m) {
         free, gCurrLevelNum, gCurrAreaIndex, m->numCoins, m->numLives, m->health,
         adventureWall && m->wall ? m->wall->normal.x : 0,
         adventureWall && m->wall ? m->wall->normal.z : 0, gGlobalTimer,
-        0,0,0,0,0, !!(m->flags & MARIO_VANISH_CAP), m->hurtCounter, m->floorHeight, gCurrActStarNum
+        0,0,0,0,0, !!(m->flags & MARIO_VANISH_CAP), m->hurtCounter, m->floorHeight, gCurrActStarNum,
+        (m->controller->stickMag ? (s16)(m->intendedYaw - atan2s(-m->controller->stickY,m->controller->stickX))
+                                 : m->area->camera->yaw) * (3.14159265f / 32768),
+        m->controller->stickX / 64.f, m->controller->stickY / 64.f
     };
     adventureWall = 0;
     if (adventurePound) adventurePound--;

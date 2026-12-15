@@ -2,7 +2,7 @@
 // while the skeleton and the playback clock are unique to each instance.
 import * as THREE from 'three'
 import { costumes } from './costumes.js'
-import { POSE, makeMoves } from './moves.js'
+import { POSE, makeMoves, ANIMATION } from './moves.js'
 
 export const roster = [
   { id: 'Fx', name: 'Fox' },
@@ -796,8 +796,10 @@ function samplePose(id, bank, joints, values, action, time, moveDir) {
   }
   clip.channels ??= readChannels(clip.dat, clip.jointCount, id)
   const seconds = native ? time / 60 : time
-  const idle = action === POSE.idle || action === 'idle'
-  const moving = action === POSE.run || action === 'run'
+  const idle =
+    action === POSE.idle || action === 'idle' || (action >= ANIMATION && clip.clip.startsWith('Wait'))
+  const moving =
+    action === POSE.run || action === 'run' || (action >= ANIMATION && clip.clip.startsWith('Run'))
   const cape = capeBase[id]
   for (let i = 0; i < joints.length; i++) {
     const initial = joints[i].initial
@@ -952,7 +954,8 @@ function buildModel(id, dat, metadata, skeletonData, bank, index, size, hat) {
     }
 
     function pose(action, time = 0, moveDir = 0) {
-      if (prop) prop.visible = action === POSE.smash && Math.abs(moveDir) !== 1
+      if (prop)
+        prop.visible = (action === POSE.smash && Math.abs(moveDir) !== 1) || action === ANIMATION + 298
       samplePose(id, bank, joints, values, action, time, moveDir)
       for (let i = 0; i < bones.length; i++) {
         const v = values[i],
@@ -1085,6 +1088,7 @@ export async function loadFighter(read, id) {
     }
   }
   create.move = bank.move
+  create.animation = bank.animation
   create.joint = jointSampler(id, bank, skeleton.joints, parts, size.native)
   create.shield = metadata.f(metadata.u(metadata.root) + 0x90) * size.native
   const shieldBone = metadata.b[metadata.u(metadata.root + 8) + 17]

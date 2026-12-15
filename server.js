@@ -29,6 +29,12 @@ const ADVENTURE = new Map(
   ]),
 )
 ADVENTURE.set('/vendor/peerjs.min.js', fileURLToPath(new URL('./dist/vendor/peerjs.min.js', import.meta.url)))
+const BATTLE = new Map(
+  ['battle.js', 'battle.wasm'].map((name) => [
+    '/engine/' + name,
+    fileURLToPath(new URL('./dist/engine/' + name, import.meta.url)),
+  ]),
+)
 const MIME = {
   '.data': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
@@ -80,7 +86,7 @@ async function serve(request, response, lobby, adventure) {
   const resource = path === '/' ? '/index.html' : path
   const type = MIME[extname(resource)]
   if (!type) return fail(response, 404)
-  let file = VENDOR.get(resource) || (adventure && ADVENTURE.get(resource))
+  let file = VENDOR.get(resource) || (adventure && (ADVENTURE.get(resource) || BATTLE.get(resource)))
   if (!file) {
     const target = resolve(PUBLIC, '.' + resource)
     if (!target.startsWith(PUBLIC)) return fail(response, 404)
@@ -88,7 +94,10 @@ async function serve(request, response, lobby, adventure) {
     if (!file.startsWith(PUBLIC)) return fail(response, 404)
   }
   if (adventure && resource === '/index.html') {
-    const html = (await readFile(file, 'utf8')).replace('<html lang="en">', '<html lang="en" data-adventure>')
+    const html = (await readFile(file, 'utf8')).replace(
+      '<html lang="en">',
+      '<html lang="en" data-adventure' + ([...BATTLE.values()].every(existsSync) ? ' data-native' : '') + '>',
+    )
     response.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(html) })
     return response.end(request.method === 'HEAD' ? undefined : html)
   }

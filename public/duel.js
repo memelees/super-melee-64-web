@@ -1,6 +1,6 @@
 // Each machine owns its fighter. Peers publish attacks and animation, never
 // commands to overwrite another actor's percentage, position or velocity.
-import { POSE as P } from './moves.js'
+import { POSE as P, renderPose } from './moves.js'
 
 const SHOT = 1,
   TRAVEL = 4,
@@ -61,8 +61,8 @@ function readDamage(v, i) {
 }
 // The host samples two fighter frames per packet. Collapse consecutive
 // sweeps of the same hitbox when they would displace another hitbox.
-function packetHits(hits) {
-  if (hits.length <= 6) return hits
+function packetHits(hits, compact = false) {
+  if (!compact && hits.length <= 6) return hits
   const out = []
   for (const h of hits) {
     const i = out.findIndex(
@@ -72,16 +72,16 @@ function packetHits(hits) {
         a.flags === h.flags &&
         a.radius === h.radius &&
         a.angle === h.angle &&
-        a.bx === h.ax &&
-        a.by === h.ay &&
-        a.bz === h.az,
+        Math.abs(a.bx - h.ax) < 0.001 &&
+        Math.abs(a.by - h.ay) < 0.001 &&
+        Math.abs(a.bz - h.az) < 0.001,
     )
     if (i >= 0) out[i] = { ...h, ax: out[i].ax, ay: out[i].ay, az: out[i].az }
     else if (out.length < 6) out.push(h)
   }
   return out
 }
-function encode(bytes, seq, epoch, m, hits, pair, receipts) {
+function encode(bytes, seq, epoch, m, hits, pair, receipts, previousShots) {
   bytes.fill(0)
   if (!m.active) return
   const v = new DataView(bytes.buffer, bytes.byteOffset, 256)
@@ -101,6 +101,10 @@ function encode(bytes, seq, epoch, m, hits, pair, receipts) {
     bytes[18] = pair.heldDamage
     v.setInt8(19, pair.dir)
     if (pair.data) writeDamage(v, 20, pair.data)
+  } else if (Number.isInteger(m.animation) && m.animation >= 0 && m.animation < 512) {
+    // This field is unused unless paired. A zero keeps older clients and
+    // browser-only fighters on ordinary semantic poses.
+    v.setUint16(16, m.animation + 1, true)
   }
   for (let i = 0; i < Math.min(2, receipts.length); i++) {
     const r = receipts[i],
@@ -108,6 +112,16 @@ function encode(bytes, seq, epoch, m, hits, pair, receipts) {
     bytes[k] = r.peer
     bytes[k + 1] = r.kind
     v.setUint16(k + 2, r.source, true)
+  }
+  // A single skipped update can lose the only close-range laser hit.
+  // Spare slots carry the prior tick of the same live projectile. Offset
+  // 31 identifies the copies, so only a receiver with a gap can use them.
+  const current = hits.length
+  if (current < 6 && previousShots.length) {
+    hits = hits.concat(
+      previousShots.filter((h) => hits.some((now) => now.source === h.source && now.flags & SHOT)),
+    )
+    bytes[31] = Math.min(hits.length, 6) - current
   }
   for (const h of hits) {
     if (bytes[10] >= 6) break
@@ -139,12 +153,13 @@ function encode(bytes, seq, epoch, m, hits, pair, receipts) {
     } else v.setInt8(k + 9, -128)
   }
 }
-function decode(b, x, y, z) {
+function decode(b, x, y, z, lastSeq) {
   if (
     b[0] !== 1 ||
     b[1] < P.idle ||
     b[1] > P.airspecial3 ||
     b[10] > 6 ||
+    b[31] > b[10] ||
     b[11] > 6 ||
     b[14] > RELEASE ||
     !validSlot(b[15]) ||
@@ -167,7 +182,8 @@ function decode(b, x, y, z) {
     seq: u(12),
     role: b[14],
     other: b[15],
-    source: u(16),
+    source: b[14] ? u(16) : 0,
+    animation: !b[14] && u(16) && u(16) <= 512 ? u(16) - 1 : undefined,
     heldDamage: b[18],
     dir: v.getInt8(19),
     hits: [],
@@ -182,7 +198,9 @@ function decode(b, x, y, z) {
   for (let k = 32; k < 40; k += 4)
     if (u(k + 2) && b[k + 1] >= HIT && b[k + 1] <= COUNTER)
       a.receipts.push({ peer: b[k], kind: b[k + 1], source: u(k + 2) })
-  for (let i = 0; i < b[10]; i++) {
+  const recover = lastSeq !== undefined && ((a.seq - lastSeq) & 65535) > 1
+  const count = recover ? b[10] : b[10] - b[31]
+  for (let i = 0; i < count; i++) {
     const k = 40 + 26 * i,
       h = readDamage(v, k + 16)
     if (!h || !u(k) || !b[k + 3] || b[k + 3] > 180) continue
@@ -256,7 +274,7 @@ function sampleBody(m, body, joint) {
   const sn = 10 * Math.sin(m.yaw),
     cs = 10 * Math.cos(m.yaw)
   function point(bone, offset) {
-    const q = joint(m.pose, m.direction, m.frame, bone, ...offset)
+    const q = joint(renderPose(m), m.direction, m.frame, bone, ...offset)
     if (!q) return null
     const [f, y, l] = q
     return [m.x + sn * f + cs * l, m.y + y * 10, m.z + cs * f - sn * l]
@@ -434,6 +452,7 @@ export function makeDuel(factories, cache) {
     meter = 60,
     receipts = [],
     fast = false,
+    previousShots = [],
     previous = {}
   let prepared = 0,
     fighter,
@@ -455,12 +474,13 @@ export function makeDuel(factories, cache) {
     )
       return
     local = id
-    const a = decode(bytes, x, y, z)
+    let peer = peers.get(slot)
+    const sequence = peer?.id === global && peer.epoch === bytes[30] ? peer.state.seq : undefined
+    const a = decode(bytes, x, y, z, sequence)
     if (!a) {
       peers.delete(slot)
       return
     }
-    let peer = peers.get(slot)
     if (!peer || peer.id !== global || performance.now() - peer.at > 550) {
       peer = { id: global, slot, seen: new Map(), pending: [] }
       peers.set(slot, peer)
@@ -741,6 +761,7 @@ export function makeDuel(factories, cache) {
   function tick(m, hits = [], controls = {}) {
     if (fighter !== m) {
       fighter = m
+      previousShots = []
       body = readBody(cache?.get('Pl' + m.id + '.dat'))
       pair = null
       sent.clear()
@@ -776,7 +797,7 @@ export function makeDuel(factories, cache) {
         }
       } else meter = Math.min(60, meter + 0.14)
       if (pair || m.stun) hits = hits.filter((h) => h.flags & SHOT)
-      hits = packetHits(hits)
+      hits = packetHits(hits, previousShots.length && hits.some((h) => h.flags & SHOT))
       for (const h of hits) {
         const old = sent.get(h.source)
         const path = old?.path || []
@@ -799,7 +820,9 @@ export function makeDuel(factories, cache) {
       for (const peer of peers.values()) peer.pending.length = 0
     }
     previous = { ...controls }
-    encode(wire, clock, epoch, m, hits, pair, receipts)
+    if (pair || m.stun || m.locked) m.animation = undefined
+    encode(wire, clock, epoch, m, hits, pair, receipts, previousShots)
+    previousShots = m.active ? hits.filter((h) => h.flags & SHOT) : []
     fast = !!(
       m.active &&
       (hits.length ||

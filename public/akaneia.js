@@ -1,17 +1,18 @@
 // Both import paths build the same in-memory overlay. Only the patch
 // instructions ever leave the static site, and disc bytes stay local.
 import { costumeFiles } from './costumes.js'
-const replacement = ['MnSlChr.usd', 'IfAll.usd']
+const fighters = ['Wf', 'Dd', 'Lz', 'Lc', 'Sn', 'De', 'Ts']
+const replacement = ['MnSlChr.usd', 'IfAll.usd', 'PlCo.dat']
 const stockColors = new Set(costumeFiles(false))
 export const overlayNames = [
   ...replacement,
-  ...['Wf', 'Dd', 'Lz', 'Lc', 'Sn', 'De', 'Ts'].flatMap((id) =>
-    ['', 'Nr', 'AJ'].map((suffix) => 'Pl' + id + suffix + '.dat'),
-  ),
+  'MxDt.dat',
+  ...fighters.map((id) => 'Ef' + id + 'Data.dat'),
+  ...fighters.flatMap((id) => ['', 'Nr', 'AJ'].map((suffix) => 'Pl' + id + suffix + '.dat')),
   ...costumeFiles(true).filter((name) => !stockColors.has(name)),
 ]
-export const overlayLength = 58398923
-export const overlaySHA256 = '6808b68eaa019de594483561a57c4de0453473289c9e57288dda10339f45bd28'
+export const overlayLength = 59803432
+export const overlaySHA256 = 'f2ab6951f8718a0e0e697538a3e64d78767c08e0d1e03297672e18fe9041e243'
 const retailTableSHA256 = 'ef099ee0edf64189544d36fe8e4be2293282d595eef27715df8aacb95fc6d4d7'
 
 export async function checksum(bytes) {

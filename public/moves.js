@@ -73,6 +73,15 @@ const specials = {
 }
 const family = { Dr: 'Mr', Fc: 'Fx', Gn: 'Ca', Pc: 'Pk', Cl: 'Lk', Fe: 'Ms', Lc: 'Ns' }
 
+// The game sends anim_id, a script index, alongside the ordinary pose
+// that the rest of the browser game uses for controls and interactions.
+export const ANIMATION = 64
+export function renderPose(state) {
+  return Number.isInteger(state.animation) && state.animation >= 0 && state.animation < 512
+    ? ANIMATION + state.animation
+    : state.pose
+}
+
 export function makeMoves({ root, u, b }, bank, id) {
   // Each 24-byte entry in ftData.xC links an AJ offset to a command
   // stream. Multiple states can use one animation with different scripts.
@@ -155,6 +164,7 @@ export function makeMoves({ root, u, b }, bank, id) {
     moves.set(dir, entries)
   }
   function move(pose, direction = 0) {
+    if (pose >= ANIMATION) return byIndex[pose - ANIMATION] || null
     return (moves.get(direction) || moves.get(0))[pose] || null
   }
   // Guard is a bank of shield tilt angles, not a 370-frame animation.
@@ -180,5 +190,5 @@ export function makeMoves({ root, u, b }, bank, id) {
       frame %= motion.duration
     return { motion, frame: Math.max(0, Math.min(frame, motion.duration)) }
   }
-  return { move, sample }
+  return { move, sample, animation: (index) => byIndex[index] || null }
 }

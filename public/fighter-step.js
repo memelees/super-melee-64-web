@@ -1,6 +1,7 @@
 // Browser adaptation of Super Melee 64's fixed 2:1 host/fighter bridge.
 // One Melee unit is 10 course units. Speeds use course units per world tick.
 // The rotating XZ axis follows Smash Royale's m3d_move and combat rules.
+import { nativeBattle } from './native-battle.js'
 import { candidate, influence } from './aim.js'
 import { POSE as P } from './moves.js'
 import { specialTick, advanceShots } from './specials.js'
@@ -32,7 +33,7 @@ const canJumpWall = new Set([
 ])
 const airLandIndex = { 0: 0, 2: 1, '-2': 2, 1: 3, '-1': 4 }
 
-export function controller(id, factory, data, play = () => {}) {
+export function controller(id, factory, data, play = () => {}, battle, costume = 0) {
   const a = data.attributes
   const m = {
     id,
@@ -102,7 +103,9 @@ export function controller(id, factory, data, play = () => {}) {
     previous = new Map(),
     sources = new Map()
   const serial = () => (nextSource = (nextSource % 65535) + 1)
+  const native = nativeBattle(battle, id, factory, serial, play, costume)
   function origin(pose, dir = 0) {
+    m.animation = undefined
     move = factory.move(pose, dir)
     script = data.script(move?.index)
     m.pose = pose
@@ -530,6 +533,8 @@ export function controller(id, factory, data, play = () => {}) {
     const active = !!free
     const grounded = !!floor
     if (changed || !active || !m.active) {
+      native?.restart()
+      m.nativeEffects = []
       m.grounded = grounded
       m.yaw = yaw
       m.vx = vx
@@ -612,6 +617,8 @@ export function controller(id, factory, data, play = () => {}) {
     const mag = clamp(stick, 0, 1)
     const c = {
       ...buttons,
+      stickX: buttons.x || 0,
+      stickY: -(buttons.z || 0),
       x: Math.sin(intended) * mag,
       z: Math.cos(intended) * mag,
       mag,
@@ -648,6 +655,13 @@ export function controller(id, factory, data, play = () => {}) {
       }
       return contact > 0
     }
+    // Hitlag freezes the native clock. Peer-controlled grabs and hitstun
+    // temporarily return authority to the existing duel simulation.
+    if (native && (m.locked || m.stun)) {
+      native.restart()
+      m.animation = undefined
+      m.nativeEffects = []
+    }
     let frozen = m.hitlag > 0
     if (frozen) {
       m.hitlag--
@@ -665,7 +679,7 @@ export function controller(id, factory, data, play = () => {}) {
       }
       m.frame += 2
       if (!m.stun) ordinary()
-    } else if (active && !m.locked) {
+    } else if (active && !m.locked && !native?.step(m, view, c, hits, world)) {
       for (let sub = 0; sub < 2 && !picked; sub++) {
         for (const key of ['Attack', 'Special', 'Grab', 'Jump', 'Shield', 'Dodge'])
           c['press' + key] = !!buttons[key.toLowerCase()] && !last[key.toLowerCase()]
@@ -676,7 +690,7 @@ export function controller(id, factory, data, play = () => {}) {
     last = { ...buttons }
     if (!active) m.shots = []
     advanceShots(m, world, hits, play)
-    m.effects = [...m.shots, ...m.sparks]
+    m.effects = [...(m.nativeEffects || []), ...m.shots, ...m.sparks]
     m.sparks = m.sparks.filter((s) => --s.life > 0)
     m.downAir =
       !m.grounded &&

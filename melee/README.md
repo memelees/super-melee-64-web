@@ -1,0 +1,33 @@
+# The Adventure fighter engine
+
+The browser runs two WebAssembly modules. CoopDX is the world host. A headless Melee match runs the local fighter, including the original action callbacks, collision volumes, movement, items, and Akaneia extensions. Both modules start from the files selected on this device. Use trusted game images. The local Akaneia runtime interprets fighter modules from the patched disc inside WebAssembly.
+
+## Build
+
+Use macOS with LLVM 22, Git, Python 3.12 and the Emscripten 3.1.64 SDK activated. From the [browser project](https://github.com/memelees/super-melee-64-web), run the following commands. Set `ADVENTURE_BUILD` to the compiled CoopDX directory as described in the main README.
+
+```sh
+brew install llvm@22
+scratch=$(mktemp -d)
+./melee/build.sh "$scratch/fighters"
+export MELEE_BUILD="$scratch/fighters"
+npm run build
+```
+
+No game images are inputs to compilation. [Source and build scripts](https://github.com/memelees/super-melee-64-web/tree/main/melee) use [Melee-PC 0cc24fe](https://github.com/999sian/melee-pc/tree/0cc24fee6b8e7dd7a9233daa126829d374fe1f40) and [Smash Royale 5dd75da](https://github.com/memelees/smash-royale/tree/5dd75da6c3d660e9b882f6ec1e631b0572b2d99b). For an offline build set `ROYALE_REPO` and `MELEE_REPO` to the absolute paths of repositories containing these commits. The builder exports the pinned trees, verifies the capacity patch, generates typed WebAssembly call adapters, and links the simulation. The build checks every reference at link time. The [deployment history](https://github.com/memelees/super-melee-64-web/actions) identifies the browser project commit for each release.
+
+## How the bridge works
+
+- `hook.py` hands the game loop to the browser after match startup. `headless.c` requests the ordinary fighter, warms up the match and advances its scene callback and object scheduler twice per 30 Hz world update. It uses the desktop spatial input mode, 1.25× movement setting and normal gravity.
+- `port/` supplies deterministic time, memory, deferred DVD reads, DMA and matrix math. `platform.js` handles unused desktop services such as graphics, memory cards, audio output and netplay. The browser handles those tasks separately.
+- `public/native-runtime.js` mounts local archives. The disc's executable is never loaded. `public/native-battle.js` exchanges 256 floats per tick with the fighter scene. The bridge reads motion ID, animation ID and frame, facing, displacement, defenses, items and attack capsules. Only the existing 256-byte multiplayer packet goes to peers.
+- `world.py` provides a local support plane. Course geometry, floor changes, swimming, doors, special objects and bosses stay with CoopDX. `engine/enemies.inc.c` tests native attack sweeps against the course. Remote players use `public/duel.js` for contacts, throws, knockback, shields and damage. Remote snapshots cannot invoke native functions.
+- Each character change starts a fresh match. The renderer applies the selected costume to the default physics model. If a scene cannot load, Adventure can use the earlier JavaScript controller. Append `&native=0` to the Adventure link to request that path.
+
+## Comparison with desktop
+
+Local tests replayed 41,828 matched input ticks on flat ground in the desktop Super Melee 64 library and this build. All action IDs, animation frames, grounding, facing, shield states and positions agreed within 0.005 Melee units. All 3,984 sampled primary-fighter attack capsules matched. The fixtures include 33 forms at engine level, including Game & Watch, whose model is unavailable in the browser picker. The desktop Lucas grab crashed, so the comparison omitted that input. The browser completed a separate Lucas grab run.
+
+These tests cover scripted sequences. The course adapter, remote combat and object simulation can diverge. In particular, 1,447 of 2,275 projectile samples and none of 40 partner samples matched both desktop contact positions within that tolerance. Spawn positions, random spread, collision surfaces and timing can affect outcomes. Adventure renders one fighter per player, with simplified item effects. Native inputs and attacks do not guarantee identical network outcomes.
+
+See [component notices](NOTICES.txt), the [guest runtime licence](GPL-2.0.txt) and [distribution scope](../LICENSING.md). Melee-PC's port licence excludes the decompiled game code.
