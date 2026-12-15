@@ -97,7 +97,7 @@ $('mapChoice').value = map
 function openWorld() {
   if (!worlds.has(map)) {
     const floor = map === 'arena' ? null : makeTerrain(rom, map)
-    worlds.set(map, { world: createWorld(renderer, rom, factories, floor), terrain: floor })
+    worlds.set(map, { world: createWorld(renderer, rom, factories, floor, disc.cache), terrain: floor })
   }
   world = worlds.get(map).world
   terrain = worlds.get(map).terrain
@@ -435,6 +435,7 @@ function refresh() {
   $('mapChoice').hidden = story
   $('adventureGuide').hidden = !story
   $('battleGuide').hidden = story
+  $('worldItems').hidden = !battle || map === 'arena'
   $('code').hidden = type !== 'code'
   $('peerNote').hidden = !soloAllowed || type === 'solo' || switching
   const where =
@@ -577,6 +578,7 @@ $('play').onclick = () => {
   }
   send({
     t: 'join',
+    native: !!battle && !!terrain,
     map,
     expanded,
     mode,
@@ -624,7 +626,7 @@ function togglePicker(show, confirmed = false) {
   if (!me || mode === 'royale' || (adventure && !adventure.ready)) return
   if (!show && !confirmed) {
     const mine = adventure?.appearance || state?.players.find((p) => p.id === me)
-    if (mine) pick(mine.fighter, mine.costume)
+    if (mine) pick(mine.fighter === 'Sk' ? 'Zd' : mine.fighter, mine.costume)
   }
   adventure?.setEnabled(!show)
   switching = show
@@ -713,7 +715,7 @@ function snapshot(data) {
   const mine = data.players.find((p) => p.id === me)
   if (!mine) return
   pending = pending.filter((input) => input.seq > mine.seq)
-  if (data.phase === 'live' && mine.alive) {
+  if (!data.native && data.phase === 'live' && mine.alive) {
     for (const input of pending) stepPlayer(mine, input, DT, terrain)
   } else pending = []
   for (const e of data.events) {
@@ -777,13 +779,20 @@ function connect() {
         if (!me || data.map !== map) break
         stopHost()
         worker = new Worker(new URL('./host-worker.js', import.meta.url), { type: 'module' })
-        worker.onmessage = ({ data }) => send(data)
+        worker.onmessage = ({ data }) => {
+          if (data.t === 'frame') send(data)
+          else if (data.t === 'engine-error') {
+            $('exit').click()
+            $('options').open = true
+            message($('joinError'), 'Native match stopped. Reopen your two game files and try again.')
+          }
+        }
         worker.onerror = (e) => {
           console.error(e.message)
           $('exit').click()
           message($('joinError'), 'The game worker could not start. Reload and try again.')
         }
-        worker.postMessage({ ...data, rom })
+        worker.postMessage({ ...data, rom, cache: data.native ? disc.cache : undefined })
         break
       case 'stop':
         stopHost()
@@ -975,8 +984,9 @@ function frame(now) {
     while (accum >= DT) {
       accum -= DT
       const input = controls(++seq, terrain ? orbit : null)
+      if (state.native) input.cameraYaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw))
       send(input)
-      if (mine?.alive && state.phase === 'live') {
+      if (!state.native && mine?.alive && state.phase === 'live') {
         pending.push(input)
         if (pending.length > 20) pending.shift()
         stepPlayer(mine, input, DT, terrain)

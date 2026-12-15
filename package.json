@@ -8,6 +8,7 @@
     "test": "node --test",
     "test:room": "node tools/eight.mjs",
     "test:browser": "node tools/browsers.mjs",
+    "test:native-world": "node tools/native-world.mjs",
     "test:world": "node tools/world-room.mjs",
     "test:explore": "node tools/world-browsers.mjs",
     "test:patch": "node tools/patch-browser.mjs",

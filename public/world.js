@@ -6,6 +6,7 @@ import { loadBob, loadCoins } from './bob.js'
 import { loadInterior } from './interior.js'
 import { shortTag } from './protocol.js'
 import { loadStage } from './stage.js'
+import { makeWorldActors } from './world-actors.js'
 
 const tau = Math.PI * 2
 export const colors = [
@@ -19,7 +20,7 @@ export const colors = [
   '#02bccf',
 ]
 colors.push(...colors, ...colors, ...colors)
-const fallback = { Wf: 'Fx', Sn: 'Fc', Ts: 'Pk', Dd: 'Dk', Lz: 'Kp', Lc: 'Ns', De: 'Kb' }
+const fallback = { Sk: 'Zd', Wf: 'Fx', Sn: 'Fc', Ts: 'Pk', Dd: 'Dk', Lz: 'Kp', Lc: 'Ns', De: 'Kb' }
 const group = (parent, x = 0, y = 0, z = 0) => {
   const o = new T.Group()
   o.position.set(x, y, z)
@@ -333,7 +334,7 @@ function platform(scene) {
 const exp = (speed, dt) => 1 - Math.exp(-speed * dt)
 const lerp = T.MathUtils.lerp
 const v = new T.Vector3()
-export function createWorld(renderer, rom, factories, terrain = null) {
+export function createWorld(renderer, rom, factories, terrain = null, cache) {
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(46, 1, 0.09, 400)
   scene.background = new T.Color(0x57bbff)
@@ -381,30 +382,33 @@ export function createWorld(renderer, rom, factories, terrain = null) {
     desired = new T.Vector3()
   let shake = 0,
     cut = true,
-    following
+    following,
+    fighters
   const markers = document.querySelector('#labels')
   function remove(id) {
     const a = actors.get(id)
     if (!a) return
     a.tag.remove()
-    a.f.dispose()
+    if (a.native) fighters.remove(a.native)
+    else a.f.dispose()
     scene.remove(a.root)
     actors.delete(id)
     a.shadow.geometry.dispose()
     a.shadow.material.dispose()
-    a.arc.geometry.dispose()
-    a.arc.material.dispose()
+    a.arc?.geometry.dispose()
+    a.arc?.material.dispose()
     a.ring.geometry.dispose()
     a.ring.material.dispose()
     a.bubble.geometry.dispose()
     a.bubble.material.dispose()
   }
   function add(p) {
-    const f = (factories[p.fighter] || factories[fallback[p.fighter]] || factories.Fx)(
-        factories[p.fighter] ? p.costume : 0,
-      ),
-      root = group(scene, p.x, p.y, p.z)
-    root.add(f.object)
+    const factory = factories[p.fighter] || factories[fallback[p.fighter]] || factories.Fx
+    const color = factories[p.fighter] ? p.costume : 0
+    const root = group(scene, p.x, p.y, p.z)
+    const native = fighters?.create(root, p, factory, color)
+    const f = native ? null : factory(color)
+    if (f) root.add(f.object)
     const shadow = disk(
       root,
       0.65,
@@ -426,18 +430,33 @@ export function createWorld(renderer, rom, factories, terrain = null) {
       0,
       0.91,
     )
-    const arc = mesh(
-      root,
-      new T.RingGeometry(1.38, 1.58, 22, 1, -1.19, 2.38),
-      flat(0xffffdc, { transparent: true, side: T.DoubleSide, depthWrite: false }),
-      0,
-      1,
-    )
+    const arc = native
+      ? null
+      : mesh(
+          root,
+          new T.RingGeometry(1.38, 1.58, 22, 1, -1.19, 2.38),
+          flat(0xffffdc, { transparent: true, side: T.DoubleSide, depthWrite: false }),
+          0,
+          1,
+        )
     const tag = document.createElement('div')
     tag.className = 'tag'
     tag.style.setProperty('--team', colors[p.slot])
     markers.append(tag)
-    const a = { f, root, tag, shadow, arc, ring, bubble, fighter: p.fighter, costume: p.costume, id: p.id }
+    const a = {
+      f,
+      native,
+      root,
+      tag,
+      shadow,
+      arc,
+      ring,
+      bubble,
+      fighter: p.fighter,
+      costume: p.costume,
+      id: p.id,
+      slot: p.slot,
+    }
     actors.set(p.id, a)
     return a
   }
@@ -474,6 +493,10 @@ export function createWorld(renderer, rom, factories, terrain = null) {
     }
   }
   function update(data, me, t, dt, elapsed, orbit) {
+    if (!!data.native !== !!fighters) {
+      if (fighters || actors.size) reset()
+      if (data.native) fighters = makeWorldActors(scene, cam, factories, cache)
+    }
     stage.update(t)
     if (zone) {
       zone.visible = data.mode === 'royale'
@@ -513,7 +536,7 @@ export function createWorld(renderer, rom, factories, terrain = null) {
     for (const p of data.players) {
       if (!p.alive) continue
       let a = actors.get(p.id)
-      if (a && (a.fighter !== p.fighter || a.costume !== p.costume)) {
+      if (a && (a.fighter !== p.fighter || a.costume !== p.costume || a.slot !== p.slot)) {
         remove(p.id)
         a = null
       }
@@ -533,19 +556,22 @@ export function createWorld(renderer, rom, factories, terrain = null) {
       const delay = local ? 0 : Math.min(0.07, elapsed + 0.032)
       v.set(p.x + p.vx * delay, p.y + p.vy * delay, p.z + p.vz * delay)
       root.position.lerp(v, root.position.distanceTo(v) > 3 ? 1 : exp(local ? 42 : 30, dt))
-      const yaw = p.yaw - f.object.rotation.y
-      f.object.rotation.y += Math.atan2(Math.sin(yaw), Math.cos(yaw)) * exp(26, dt)
-      if (range < 22 || t - (a.posed ?? -1) > 0.08) {
-        f.pose(p.pose, p.time + delay, p.moveDir)
-        a.posed = t
+      const pose = range < 22 || t - (a.posed ?? -1) > 0.08
+      a.scale = a.native ? p.itemScale || 1 : 1
+      if (a.native) fighters.update(a.native, p, pose)
+      else {
+        const yaw = p.yaw - f.object.rotation.y
+        f.object.rotation.y += Math.atan2(Math.sin(yaw), Math.cos(yaw)) * exp(26, dt)
+        if (pose) f.pose(p.pose, p.time + delay, p.moveDir)
       }
-      bubble.visible =
-        p.pose === 'shield' || (p.invuln > 0.01 && p.pose !== 'dodge' && data.phase === 'live')
+      if (pose) a.posed = t
+      const guard = !a.native && p.pose === 'shield'
+      bubble.visible = guard || (p.invuln > 0.01 && p.pose !== 'dodge' && data.phase === 'live')
       if (bubble.visible) {
-        bubble.scale.setScalar(p.pose === 'shield' ? 1.1 - 0.4 * p.time : 1)
-        bubble.material.opacity = p.pose === 'shield' ? 0.43 : 0.15
+        bubble.scale.setScalar(guard ? 1.1 - 0.4 * p.time : a.scale)
+        bubble.position.y = 0.91 * a.scale
+        bubble.material.opacity = guard ? 0.43 : 0.15
       }
-      f.object.visible = true
       const pos = root.position
       const ground = terrain
         ? Math.max(terrain.floor(pos.x, pos.y + 0.39, pos.z), terrain.water(pos.x, pos.z))
@@ -558,12 +584,13 @@ export function createWorld(renderer, rom, factories, terrain = null) {
       if (onStage) {
         shadow.position.y = ground + 0.032 - pos.y
         ring.position.y = ground + 0.046 - pos.y
-        shadow.scale.setScalar(Math.max(0.1, 1 - 0.09 * Math.max(0, pos.y - ground)))
+        shadow.scale.setScalar(a.scale * Math.max(0.1, 1 - 0.09 * Math.max(0, pos.y - ground)))
+        ring.scale.setScalar(a.scale)
       }
       const special = p.pose === 'special',
         u = p.time - (special ? 0.1 : 0)
-      arc.visible = (special || p.pose === 'attack') && u >= 0 && u < 0.24
-      if (arc.visible) {
+      if (arc) arc.visible = (special || p.pose === 'attack') && u >= 0 && u < 0.24
+      if (arc?.visible) {
         arc.material.color.set(special ? 0xffc721 : 0xfffced)
         arc.material.opacity = 1 - u * 3.8
         arc.scale.setScalar((special ? 1.28 : 0.89) + u * 1.1)
@@ -595,7 +622,7 @@ export function createWorld(renderer, rom, factories, terrain = null) {
       const { yaw, pitch, zoom } = orbit
       const dist = zoom * (cam.aspect < 1 ? 1.23 : 1)
       const h = Math.cos(pitch) * dist
-      const origin = new T.Vector3(fp.x, fp.y + 1.36, fp.z)
+      const origin = new T.Vector3(fp.x, fp.y + 1.36 * (actors.get(following)?.scale || 1), fp.z)
       desired.set(fp.x + Math.sin(yaw) * h, origin.y + Math.sin(pitch) * dist, fp.z + Math.cos(yaw) * h)
       const corrected = terrain.camera(origin, desired)
       cam.position.copy(corrected)
@@ -640,6 +667,14 @@ export function createWorld(renderer, rom, factories, terrain = null) {
     cut = false
     shake *= Math.exp(-14 * dt)
     cam.lookAt(look.x + shake * Math.cos(160 * t), look.y + shake * Math.sin(130 * t), look.z)
+    if (terrain)
+      for (const a of actors.values()) {
+        if (!a.root.visible || a.id === following) continue
+        v.copy(a.root.position)
+        v.y += a.scale
+        a.root.visible = v.distanceTo(cam.position) > 1.75 * a.scale
+      }
+    fighters?.drawItems(data.items || [], data.tick)
     renderer.render(scene, cam)
     const used = []
     const ordered = [...actors.values()].sort(
@@ -650,17 +685,8 @@ export function createWorld(renderer, rom, factories, terrain = null) {
         a.tag.hidden = true
         continue
       }
-      if (terrain && a.id !== following) {
-        v.copy(a.root.position)
-        v.y += 1
-        a.root.visible = v.distanceTo(cam.position) > 1.75
-        if (!a.root.visible) {
-          a.tag.hidden = true
-          continue
-        }
-      }
       v.copy(a.root.position)
-      v.y += 2.16
+      v.y += 2.16 * a.scale
       if (terrain && a.id !== me && t - (a.tagTime ?? -1) > 0.15) {
         a.tagTime = t
         const hit = terrain.camera(cam.position, v)
@@ -685,6 +711,8 @@ export function createWorld(renderer, rom, factories, terrain = null) {
   }
   function reset() {
     for (const id of actors.keys()) remove(id)
+    fighters?.dispose()
+    fighters = null
     for (const s of sparks) scene.remove(s.m)
     sparks.length = 0
     cut = true

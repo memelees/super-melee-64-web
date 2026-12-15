@@ -627,6 +627,7 @@ export function leavePlayer(m, id) {
 }
 
 function beginRound(m) {
+  m.items = []
   m.round++
   m.winner = null
   m.phase = 'countdown'
@@ -1132,6 +1133,44 @@ export function stepMatch(m, inputs = new Map()) {
     }
     m.radius = 1 + (m.startRadius - 1) * Math.min(1, m.remaining / (m.duration - (m.terrain ? 27 : 7)))
   }
+  if (m.engine) {
+    for (const p of m.players)
+      if (!p.alive && m.mode === 'brawl' && (p.respawn -= DT) <= EPS) spawn(m, p)
+    m.engine.step(m, inputs, event)
+  } else legacyStep(m, inputs)
+  const livingPlayers = m.players.filter(living)
+  pickups(m, livingPlayers)
+  for (const p of livingPlayers) {
+    const end = SUMMITS[m.map]
+    if (
+      end &&
+      m.mode === 'brawl' &&
+      !p.bot &&
+      !p.star &&
+      distance(p, end) < 1.85 &&
+      Math.abs(p.y - end.y) < 2.25
+    ) {
+      p.star = true
+      event(m, 'star', p)
+    }
+    const r = distance(p, m.center)
+    if (m.terrain ? m.terrain.out(p) || p.damage >= 165 : r > RADIUS + 5 || p.y < -4.6) {
+      knockOut(m, p)
+      continue
+    }
+    if (m.mode === 'royale' && m.tick % 36 === 0 && r > m.radius && p.invuln <= EPS) {
+      const damage = m.remaining < 15 ? 10 : 4
+      p.damage += damage
+      p.vx += ((p.x - m.center.x) / r) * 3.2
+      p.vz += ((p.z - m.center.z) / r) * 3.2
+      event(m, 'storm', p, { damage })
+      if (p.damage >= 165) knockOut(m, p)
+    }
+  }
+  if (m.mode === 'royale') closeRound(m)
+}
+
+function legacyStep(m, inputs) {
   // All controllers observe the same completed frame.
   const commands = new Map()
   for (const p of m.players) if (p.alive) commands.set(p.id, p.bot ? chooseInput(m, p) : inputs.get(p.id) || EMPTY)
@@ -1168,35 +1207,6 @@ export function stepMatch(m, inputs = new Map()) {
   // Gather contacts before applying any hit so same-frame trades are possible.
   for (const hit of findContacts(m, livingPlayers)) applyHit(m, hit)
   separate(livingPlayers)
-  pickups(m, livingPlayers)
-  for (const p of livingPlayers) {
-    const end = SUMMITS[m.map]
-    if (
-      end &&
-      m.mode === 'brawl' &&
-      !p.bot &&
-      !p.star &&
-      distance(p, end) < 1.85 &&
-      Math.abs(p.y - end.y) < 2.25
-    ) {
-      p.star = true
-      event(m, 'star', p)
-    }
-    const r = distance(p, m.center)
-    if (m.terrain ? m.terrain.out(p) || p.damage >= 165 : r > RADIUS + 5 || p.y < -4.6) {
-      knockOut(m, p)
-      continue
-    }
-    if (m.mode === 'royale' && m.tick % 36 === 0 && r > m.radius && p.invuln <= EPS) {
-      const damage = m.remaining < 15 ? 10 : 4
-      p.damage += damage
-      p.vx += ((p.x - m.center.x) / r) * 3.2
-      p.vz += ((p.z - m.center.z) / r) * 3.2
-      event(m, 'storm', p, { damage })
-      if (p.damage >= 165) knockOut(m, p)
-    }
-  }
-  if (m.mode === 'royale') closeRound(m)
 }
 
 // Snapshot consumes pending events once per room, before broadcasting to all.
@@ -1204,6 +1214,7 @@ export function snapshot(m) {
   const { tick, mode, players, coins, phase, round, remaining, radius, winner } = m
   return {
     t: 'state',
+    ...(m.engine && { native: true, items: m.items || [] }),
     map: m.map,
     center: m.center,
     tick,

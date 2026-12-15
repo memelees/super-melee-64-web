@@ -110,7 +110,10 @@ void pc_log_line(const char *fmt, ...) {
     va_end(v);
     fputc(10, stderr);
 }
-int m3d_lab_count(void) { return 1; }
+static int world_count, world_ready;
+static float world_data[32][32];
+#include "world-pads.inc.c"
+int m3d_lab_count(void) { return world_count ? world_count : 1; }
 // Spawn on the castle entrance plane for the pre-roll. Initialize the
 // native spawn lanes before placing the team so the companion's delayed
 // movement history is recorded in the same direction as the leader.
@@ -118,12 +121,29 @@ float browser_floor_y = 26;
 int m3d_lab_spawn(int slot, void *p) {
     m3d_SpawnPoint(slot, p);
     *(Vec3 *)p = (Vec3){-132.8f, browser_floor_y + 10, 511.4f};
+    if (world_count)
+        *(Vec3 *)p = (Vec3){(slot % 8 - 3.5f) * 60, 10, (slot / 8 - 1.5f) * 60};
     return 1;
 }
-float m3d_RoomInputYaw(int slot, float fallback) { return cam; }
+float m3d_RoomInputYaw(int slot, float fallback) { return world_count ? worldPadYaw(slot) : cam; }
 void m3d_lab_setup(StartMeleeData *s) {
     for (int i = 0; i < GM_MAX_PLAYERS; i++)
         s->players[i].slot_type = Gm_PKind_NA;
+    if (world_count) {
+        for (int i = 0; i < world_count; ++i) {
+            PlayerInitData *p = &s->players[i];
+            // No CPU actions or articles before placement on the map.
+            // worldPreparePads installs CPU ownership on the first live tick.
+            p->slot_type = Gm_PKind_Human;
+            p->slot = 0;
+            p->ckind = (int)world_data[i][1];
+            p->cpu_level = 9;
+            p->cpu_kind = 4;
+            p->color = p->sub_color = p->rumble_enabled = 0;
+        }
+        s->rules.x2_6 = 0;
+        return;
+    }
     s->players[0].slot_type = Gm_PKind_Human;
     s->players[0].slot = 0;
     s->players[0].ckind = who;
@@ -134,7 +154,10 @@ void m3d_lab_setup(StartMeleeData *s) {
     fprintf(stderr, "Battle setup %d costume %d stage %d\n", who, outfit, s->rules.stkind);
 }
 void m3d_lab_tick(void) { ticks++; }
-void m3d_lab_pad(void) { HSD_PadGameStatus[0] = pad; }
+void m3d_lab_pad(void) {
+    if (world_count) worldApplyPads();
+    else HSD_PadGameStatus[0] = pad;
+}
 // The original match loop keeps a global scene and an on-frame callback.
 // Keep both and unwind the one-time startup stack. Each host tick invokes
 // the same scene function and the complete GObj scheduler.
@@ -471,3 +494,5 @@ void battleStep(float *a) {
 GXRenderModeObj GXNtsc480Int;
 unsigned aurora_draw_tag;
 uint64_t pc_monotonic_ns(void) { return (uint64_t)retraces * 16666667; }
+
+#include "world.inc.c"

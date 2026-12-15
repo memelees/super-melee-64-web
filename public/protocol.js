@@ -7,7 +7,8 @@ export function asInput(msg) {
     !Number.isFinite(msg.x) ||
     !Number.isFinite(msg.z) ||
     Math.abs(msg.x) > 1 ||
-    Math.abs(msg.z) > 1
+    Math.abs(msg.z) > 1 ||
+    (msg.cameraYaw !== undefined && (!Number.isFinite(msg.cameraYaw) || Math.abs(msg.cameraYaw) > Math.PI))
   )
     return
   for (const key of ['jump', 'attack', 'special', 'dodge', 'up', 'down', 'grab', 'shield']) {
@@ -17,6 +18,7 @@ export function asInput(msg) {
     seq: msg.seq,
     x: msg.x,
     z: msg.z,
+    cameraYaw: msg.cameraYaw,
     jump: !!msg.jump,
     attack: !!msg.attack,
     special: !!msg.special,
@@ -28,6 +30,15 @@ export function asInput(msg) {
   }
 }
 
+// Transformations and partners have costume files but are not selectable.
+function selectable(fighter, costume, expanded) {
+  return (
+    (FIGHTERS.includes(fighter) || (expanded && EXTRA.includes(fighter))) &&
+    Number.isInteger(costume) &&
+    !!costumes(fighter, expanded)[costume]
+  )
+}
+
 export function normalizeJoin(message) {
   const mode = message.mode ?? 'royale'
   if (mode !== 'royale' && mode !== 'brawl') return
@@ -37,12 +48,18 @@ export function normalizeJoin(message) {
   const fighter = message.fighter ?? FIGHTERS[0]
   const map = message.map ?? 'arena'
   if (!Object.hasOwn(MAPS, map) || typeof map !== 'string') return
-  if (!FIGHTERS.includes(fighter) && !(EXTRA.includes(fighter) && message.expanded === true)) return
   const name = shortTag(message.name)
   const expanded = message.expanded === true
   const costume = message.costume ?? 0
-  if (!Number.isInteger(costume) || !costumes(fighter, expanded)[costume]) return
-  return { mode, room, name, fighter, map, expanded, costume }
+  if (!selectable(fighter, costume, expanded)) return
+  const native = map !== 'arena' && message.native === true
+  return { mode, room, name, fighter, map, expanded, costume, native }
+}
+
+// Anyone in a native room may become its host and needs the same roster.
+export function roomKey({ native, expanded, map, mode, room }) {
+  const build = native ? (expanded ? 'aka' : 'native') : 'js'
+  return [build, map, mode, room || 'open'].join('-')
 }
 
 export function shortTag(str) {
@@ -60,12 +77,7 @@ export function shortTag(str) {
 
 export function applySelection(player, msg) {
   const { fighter, costume = 0 } = msg
-  if (
-    typeof fighter !== 'string' ||
-    !Number.isInteger(costume) ||
-    !costumes(fighter, player.expanded)[costume]
-  )
-    return false
+  if (!selectable(fighter, costume, player.expanded)) return false
   player.fighter = fighter
   player.costume = costume
   return true

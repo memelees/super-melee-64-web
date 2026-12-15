@@ -51,6 +51,8 @@ const files = [
   'whomp',
   'wire',
   'world',
+  'world-actors',
+  'world-battle',
 ].map((id) => id + '.js')
 files.push(
   'style.css',
@@ -104,10 +106,12 @@ if (adventure) {
   }
 }
 const melee = process.env.MELEE_BUILD
-if (adventure && melee) {
+if (melee) {
+  if (!adventure) await mkdir(to + 'engine')
   const code = await readFile(melee + '/battle.js', 'utf8')
   const wasm = await readFile(melee + '/battle.wasm')
-  if (!code.includes('_battleStep') || !WebAssembly.validate(wasm)) throw Error('Invalid Melee build')
+  if (!code.includes('_battleStep') || !code.includes('_worldStep') || !WebAssembly.validate(wasm))
+    throw Error('Rebuild Melee with native world support')
   await writeFile(to + 'engine/battle.js', code + '\nexport default MeleeRuntime\n')
   await writeFile(to + 'engine/battle.wasm', wasm)
   await mkdir(to + 'melee')
@@ -120,7 +124,7 @@ const html = (await readFile(root + 'public/index.html', 'utf8'))
     '<html lang="en" data-host="pages"' +
       (patch ? ' data-akaneia' : '') +
       (adventure ? ' data-adventure' : '') +
-      (adventure && melee ? ' data-native' : '') +
+      (melee ? ' data-native' : '') +
       '>',
   )
   .replace(

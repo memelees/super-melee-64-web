@@ -120,14 +120,14 @@ static void itemDrawMask(HSD_JObj *root, unsigned *index, unsigned *bits) {
 
 /* Attached objects inherit the fighter bone in native space. The
  * item position is an independent collision origin until the throw. */
-static void heldPose(Item *it, Fighter *fp, float *row) {
+static void heldPose(Item *it, Vec3 origin, float *row) {
     if (!ftLib_IsFighter(it->owner)) return;
     HSD_JObj *hand = ftLib_GetPartJObj(it->owner, it->xDC4);
     if (!hand) return;
     MtxPtr m = HSD_JObjGetMtxPtr(hand);
-    row[2] = m[0][3]-fp->cur_pos.x;
-    row[3] = m[1][3]-fp->cur_pos.y;
-    row[4] = m[2][3]-fp->cur_pos.z;
+    row[2] = m[0][3]-origin.x;
+    row[3] = m[1][3]-origin.y;
+    row[4] = m[2][3]-origin.z;
     // HSD composes Z, Y, X. Extract the rotation from the normalized
     // basis, independent of the scale of the fighter and its hand.
     row[7] = atan2f(m[2][1],m[2][2]);
@@ -136,16 +136,22 @@ static void heldPose(Item *it, Fighter *fp, float *row) {
 }
 
 float *battleItems(void) {
-    static float list[8+20*8];
+    static float list[8+20*64];
     HSD_GObj *actor = Player_GetEntity(0);
-    if (!actor) return NULL;
-    Fighter *fp = actor->user_data;
-    list[0] = list[5] = 0;
-    list[1] = canCollect(fp);
-    list[2] = fp->item_gobj ? (int)((Item*)fp->item_gobj->user_data)->kind : -1;
-    list[3] = fp->is_metal | (fp->x2226_b4 << 1);
-    list[4] = fp->x34_scale.y;
-    for (unsigned i=0; i<256 && list[0]<8; i++) {
+    if (!actor && !world_ready) return NULL;
+    Vec3 origin = {0};
+    memset(list,0,8*sizeof(float));
+    if (!world_ready) {
+        Fighter *fp = actor->user_data;
+        list[0] = list[5] = 0;
+        list[1] = canCollect(fp);
+        list[2] = fp->item_gobj ? (int)((Item*)fp->item_gobj->user_data)->kind : -1;
+        list[3] = fp->is_metal | (fp->x2226_b4 << 1);
+        list[4] = fp->x34_scale.y;
+        origin = fp->cur_pos;
+    }
+    unsigned limit = world_ready ? 64 : 8;
+    for (unsigned i=0; i<256 && list[0]<limit; i++) {
         unsigned serial;
         float x,z;
         Item *it = browser_item(i,&serial,&x,&z);
@@ -155,9 +161,9 @@ float *battleItems(void) {
         if (resting(it)) list[5] = serial;
         row[0] = serial;
         row[1] = it->kind;
-        row[2] = it->pos.x - fp->cur_pos.x;
-        row[3] = it->pos.y - fp->cur_pos.y;
-        row[4] = it->pos.z - fp->cur_pos.z;
+        row[2] = it->pos.x - origin.x;
+        row[3] = it->pos.y - origin.y;
+        row[4] = it->pos.z - origin.z;
         row[5] = it->anim_id;
         row[6] = it->x5CC_currentAnimFrame;
         if (it->kind == It_Kind_Peach_Turnip && !it->anim_id)
@@ -173,8 +179,12 @@ float *battleItems(void) {
             row[14] = hidden >> 16;
         }
         row[15] = it->xDC8_word.flags.x13;
-        if (row[15]) heldPose(it,fp,row);
+        if (row[15]) heldPose(it,origin,row);
         else row[8] = m3d_ItemWorldYaw(it, row[8]);
+        if (world_ready && it->owner && ftLib_IsFighter(it->owner)) {
+            Fighter *owner = it->owner->user_data;
+            row[15] += 2 * (1 + owner->player_idx);
+        }
         row[16] = it->msid;
         row[17] = x*it->x40_vel.x;
         row[18] = it->x40_vel.y;

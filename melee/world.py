@@ -25,6 +25,10 @@ static const short surfaceLines[16]={0};
 static const RefStage ref_stages[]={{32,1,16,1,surface,surfaceLines}};
 """)
 edit("m3d_item.c",[
+("void m3d_ItemForget(Item* ip)\n{", """void m3d_ItemForget(Item* ip)
+{
+    extern void browserWorldForget(Item*);
+    browserWorldForget(ip);"""),
 ("static M3dItem m3d_items[M3D_ITEM_CAPACITY];","""static M3dItem m3d_items[M3D_ITEM_CAPACITY];
 static unsigned browser_ids[M3D_ITEM_CAPACITY],browser_next;
 Item* browser_item(unsigned n, unsigned* id,float* x,float* z) {

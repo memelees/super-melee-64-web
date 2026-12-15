@@ -38,6 +38,6 @@ emcc --js-library "$here/platform.js" @game.rsp @akaneia.rsp dvd.o \
     "$game"/pc/{headless,region,discfont}.o port/*.o -O1 \
     -sEMULATE_FUNCTION_POINTER_CASTS=1 -sSTACK_SIZE=8388608 -sINITIAL_MEMORY=335544320 \
     -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=1073741824 -sEXIT_RUNTIME=0 -sASSERTIONS=0 \
-    -sMODULARIZE=1 -sEXPORT_NAME=MeleeRuntime -sEXPORTED_FUNCTIONS=_battleInit,_battleBuffer,_battleStep,_battleNet,_battleSync,_battleEnvironment,_battleItems,_battlePickup,_battleSettle,_battleCompanion \
+    -sMODULARIZE=1 -sEXPORT_NAME=MeleeRuntime -sEXPORTED_FUNCTIONS=_battleInit,_battleBuffer,_battleStep,_battleNet,_battleSync,_battleEnvironment,_battleItems,_battlePickup,_battleSettle,_battleCompanion,_worldBuffer,_worldInit,_worldStep,_worldDrop \
     -sEXPORTED_RUNTIME_METHODS=FS,HEAPF32 -sERROR_ON_UNDEFINED_SYMBOLS=1 -Wl,--error-limit=0 -o battle.js
 echo "Set MELEE_BUILD=$PWD to use this build."

@@ -2,6 +2,8 @@
  * Borrow the two faces of the local floor for the duration of one Melee
  * collision query. The SM64 course remains responsible for world terrain. */
 extern float browser_floor_y;
+extern int browserWorldActive(void);
+extern float browserWorldHeight(const Vec3 *pos);
 
 bool browser_floor_active(void) {
     return slicing && current && current->stage == 32;
@@ -11,6 +13,13 @@ bool browser_floor_active(void) {
 // at the common edge. The companion AI tests which face the leader is on.
 static bool browser_floor_line(int id, const Vec3 *pos, float lx, float lz,
                                float x0, CollVtx *v) {
+    if (browserWorldActive()) {
+        if (id != 0) return false;
+        float y = browserWorldHeight(pos);
+        v[lines[0].v0_idx].pos = (Vec2){x0 - 2000, y};
+        v[lines[0].v1_idx].pos = (Vec2){x0 + 2000, y};
+        return true;
+    }
     if (id >= 2) return false;
     float lo = INFINITY, hi = -INFINITY;
     for (int j = 0; j < 3; j++) {

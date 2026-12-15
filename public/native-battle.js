@@ -8,7 +8,7 @@ import { POSE as P } from './moves.js'
 
 // Player_SetPlayerCharacter takes an external ID, while Fighter.kind uses
 // an internal ID. Both differ from the character-select menu's row order.
-const forms = 'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp Nn Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe'.split(' ')
+export const forms = 'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp Nn Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe'.split(' ')
 const characters = 'Ca Dk Fx Gw Kb Kp Lk Lg Mr Ms Mt Ns Pe Pk Pp Pr Ss Ys Zd Sk Fc Cl Dr Fe Pc Gn'.split(' ')
 const added = 'Wf Dd Lz Lc Sn De Ts'.split(' ')
 for (const [i, name] of added.entries()) {
@@ -17,7 +17,7 @@ for (const [i, name] of added.entries()) {
 }
 export const characterId = (id) => characters.indexOf(id)
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
-function pad(c) {
+export function pad(c) {
   return (
     (c.attack ? 0x100 : 0) |
     (c.special ? 0x200 : 0) |

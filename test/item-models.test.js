@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { Matrix4, Scene } from 'three'
+import { Matrix4, PerspectiveCamera, Scene } from 'three'
 import { readDisc } from '../public/import.js'
 import { itemModels } from '../public/item-models.js'
 
@@ -27,6 +27,43 @@ for (const [source, file] of Object.entries({
   Akaneia: process.env.AKANEIA_ISO,
 })) {
   if (!file) continue
+  test(source + ' map items match Adventure projection through a rotated 3D camera', async () => {
+    const disc = await readDisc(await openAsBlob(file))
+    await disc.read('ItCo.usd')
+    const lens = new PerspectiveCamera(60, 16 / 9, 0.09, 400)
+    lens.position.set(6, 4, 12)
+    lens.lookAt(1, 0, 2)
+    lens.updateMatrixWorld()
+    const map = new Scene(),
+      adventure = new Scene()
+    const world = itemModels(map, disc.cache, { camera: lens, units: 0.1 })
+    const overlay = itemModels(adventure, disc.cache)
+    const view = lens.matrixWorldInverse.clone()
+    for (const i of [12, 13, 14]) view.elements[i] *= 100
+    const project = new Matrix4().makeScale(100, 100, 100).multiply(lens.matrixWorldInverse)
+    world.begin()
+    overlay.begin()
+    for (const itemKind of [0, 4, 8, 12, 16, 18, 24, 28, 31, 34]) {
+      const item = { ...effect, itemKind, drop: itemKind < 10, held: itemKind === 12 }
+      assert(world.draw({ ...item, x: 1, y: 0.08, z: 2 }, new Matrix4()))
+      assert(overlay.draw({ ...item, x: 100, z: 200 }, view))
+      const a = map.children.at(-1),
+        b = adventure.children.at(-1)
+      a.updateMatrixWorld(true)
+      b.updateMatrixWorld(true)
+      for (const [i, bone] of a.skeleton.bones.entries()) {
+        const matrix = bone.matrixWorld.clone().premultiply(project)
+        const expected = b.skeleton.bones[i].matrixWorld
+        assert(
+          matrix.elements.every((n, j) => Math.abs(n - expected.elements[j]) < 0.001),
+          'item ' + itemKind + ', bone ' + i,
+        )
+      }
+    }
+    world.dispose()
+    overlay.dispose()
+    assert.equal(map.children.length, 0)
+  })
   test(source + ' item models, poses, tint and variants from local disc', async () => {
     const disc = await readDisc(await openAsBlob(file))
     await Promise.all(

@@ -99,18 +99,22 @@ const labels = {
   39: 'fire',
 }
 const modelType = (id, visuals) => visuals[id] || labels[id] || 'article'
+export const itemVisual = (id) => modelType(id, visuals)
 
-export function readItems(instance, m, hidden, x, y, z, visuals = {}) {
+export function readItems(instance, m, hidden, x, y, z, visuals = {}, world = false) {
   const ptr = instance._battleItems()
   if (!ptr || ptr % 4) return
-  const list = instance.HEAPF32.subarray(ptr >>> 2, (ptr >>> 2) + 168)
+  const limit = world ? 64 : 8
+  const units = world ? 0.1 : 10
+  const speed = world ? 6 : 1
+  const list = instance.HEAPF32.subarray(ptr >>> 2, (ptr >>> 2) + 8 + 20 * limit)
   m.canCollect = !!list[1]
   m.heldItem = list[2]
   m.resting = list[5]
   m.capFlags |= (list[3] | 0) & 3
   m.itemScale = clamp(list[4] || 1, 0.35, 3)
   m.nativeEffects = []
-  for (let slot = 0; slot < Math.min(8, list[0]); slot++) {
+  for (let slot = 0; slot < Math.min(limit, list[0]); slot++) {
     if (hidden & (1 << slot)) continue
     const i = 8 + 20 * slot,
       itemKind = list[i + 1]
@@ -119,20 +123,21 @@ export function readItems(instance, m, hidden, x, y, z, visuals = {}) {
       itemKind,
       kind: modelType(itemKind, visuals),
       serial: list[i],
-      x: x + 10 * list[i + 2],
-      y: y + 10 * list[i + 3],
-      z: z + 10 * list[i + 4],
+      x: x + units * list[i + 2],
+      y: y + units * list[i + 3],
+      z: z + units * list[i + 4],
       animation: list[i + 5],
       frame: list[i + 6],
       rotation: Array.from(list.subarray(i + 7, i + 10)),
       scale: Array.from(list.subarray(i + 10, i + 13)),
       hide: list[i + 13] | (list[i + 14] << 16),
-      held: !!list[i + 15],
+      held: !!(list[i + 15] & 1),
+      ...(world && { owner: (list[i + 15] >> 1) - 1 }),
       motion: list[i + 16],
-      vx: list[i + 17],
-      vy: list[i + 18],
-      vz: list[i + 19],
-      radius: Math.max(8, Math.min(255, (m.itemRadii?.[slot] || 2) * 10)),
+      vx: speed * list[i + 17],
+      vy: speed * list[i + 18],
+      vz: speed * list[i + 19],
+      radius: world ? 0.2 : Math.max(8, Math.min(255, (m.itemRadii?.[slot] || 2) * 10)),
     }
     if ([fx.x, fx.y, fx.z].every(visible)) m.nativeEffects.push(fx)
   }

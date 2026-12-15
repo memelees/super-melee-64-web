@@ -39,3 +39,28 @@ extern int smb_native_travel_physics(Fighter*);
 extern void smb_native_water_physics(Fighter*);
 extern void smb_native_slide_velocity(Fighter*);
 """ + text)
+
+# Adventure manages 19 fighter/proxy seats. A full world match has a real
+# fighter in each slot and supplies the local stick and water surface per seat.
+water = smb / "melee_traversal.inc"
+text = water.read_text()
+assert text.count(">=19") == 3 and text.count("seat<19") == 1
+text = text.replace(">=19", ">=(world_ready ? GM_MAX_PLAYERS : 19)")
+text = text.replace("seat<19", "seat<(world_ready ? GM_MAX_PLAYERS : 19)")
+text = replace_once(text, "    unsigned buttons=host_environment.buttons;", """
+    if (world_ready) {
+        const float *row = world_data[fp->player_idx];
+        if (row[2] || fp->is_sub_fighter) {
+            *depth = fp->input.lstick[0].y > .3f ? 1 : fp->input.lstick[0].y < -.3f ? -1 : 0;
+            *along = fp->input.lstick[0].x * .8f;
+            return fminf(1, fabsf(fp->input.lstick[0].x));
+        }
+        unsigned buttons = (unsigned)row[3];
+        *depth = !!(buttons & 8) - !!(buttons & 0x40);
+        float c = cosf(row[6]), s = sinf(row[6]), lx, lz;
+        m3d_GetLane(fp, &lx, &lz);
+        *along = ((row[4]*c-row[5]*s)*lx - (row[4]*s+row[5]*c)*lz) * .8f;
+        return fminf(1, hypotf(row[4], row[5]));
+    }
+    unsigned buttons=host_environment.buttons;""")
+water.write_text(text)

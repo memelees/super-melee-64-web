@@ -193,7 +193,7 @@ function createModel(dat, hide) {
     mesh.bind(rig, new THREE.Matrix4())
     const q = new THREE.Quaternion(),
       axis = new THREE.Vector3()
-    function pose(index, frame, held, drop, roll) {
+    function pose(index, frame, held, drop, roll, camera) {
       if (!Number.isInteger(index) || index < 0 || index >= 32) index = -1
       if (!clips.has(index)) {
         try {
@@ -230,6 +230,9 @@ function createModel(dat, hide) {
           if (mode === 0x400 || mode === 0x600) {
             bone.getWorldQuaternion(q).invert()
             if (!Number.isFinite(q.lengthSq())) continue
+            // Adventure's bones are already in camera space. On a map,
+            // take the lens axes into world space before the bone inverse.
+            if (camera) q.multiply(camera.quaternion)
             if (mode === 0x400) {
               axis.set(0, 0, 1).applyQuaternion(q)
               bone.rotateY(Math.atan2(axis.x, axis.z))
@@ -241,6 +244,7 @@ function createModel(dat, hide) {
             bone.parent.getWorldQuaternion(q)
             if (!Number.isFinite(q.lengthSq())) continue
             bone.quaternion.copy(q.invert())
+            if (camera) bone.quaternion.multiply(camera.quaternion)
             if (mode === 0x800) bone.rotateZ(i ? v[2] : roll)
           }
         }
@@ -270,7 +274,7 @@ function createModel(dat, hide) {
 
 // One geometry and texture atlas per visible model, one pose per instance.
 // Bound both pools independently of the number of remote players or frames.
-export function itemModels(scene, cache) {
+export function itemModels(scene, cache, { camera, units = 10 } = {}) {
   const models = new Map()
   const p = new THREE.Vector3(),
     s = new THREE.Vector3(),
@@ -306,8 +310,8 @@ export function itemModels(scene, cache) {
   function draw(effect, view) {
     const { itemKind: kind, x, y, z, rotation, scale, animation, frame: time } = effect
     if (!cache || !Number.isInteger(kind) || !Number.isFinite(x + y + z)) return false
-    p.set(x, y, z).applyMatrix4(view)
-    if (p.z > -40 || count >= 128) return true
+    p.set(x, y, z).applyMatrix4(camera ? camera.matrixWorldInverse : view)
+    if (p.z > -4 * units || count >= 128) return true
     const hide = effect.hide | 0
     const variant = kind === 18 ? time & 63 : kind === 99 ? time & 7 : 0
     const key = kind + ':' + variant + ':' + hide
@@ -357,12 +361,19 @@ export function itemModels(scene, cache) {
     else s.setScalar(1)
     // A drop has no native instance until claimed. Read its original scale
     // from the article now so it doesn't abruptly resize on pickup.
-    s.clampScalar(-100, 100).multiplyScalar(10 * (effect.drop ? model.dropScale : 1))
+    s.clampScalar(-100, 100).multiplyScalar(units * (effect.drop ? model.dropScale : 1))
     const mesh = obj.mesh
     mesh.matrix.compose(p.set(x, y, z), q, s).premultiply(view)
     mesh.matrixWorldNeedsUpdate = true
     mesh.visible = true
-    const offset = obj.pose(animation, Number.isFinite(time) ? time : 0, effect.held, effect.drop, euler.z)
+    const offset = obj.pose(
+      animation,
+      Number.isFinite(time) ? time : 0,
+      effect.held,
+      effect.drop,
+      euler.z,
+      camera,
+    )
     if (offset) {
       mesh.matrix.compose(p.set(x, y + offset * s.y, z), q, s).premultiply(view)
       mesh.matrixWorldNeedsUpdate = true

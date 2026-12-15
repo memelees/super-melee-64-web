@@ -52,13 +52,13 @@ Adventure cycles through all 35 common Melee items. Each player can contribute o
 
 [PeerJS Cloud](https://peerjs.com/client/faq) provides signaling. Connections use WebRTC, or a local channel for tabs in one profile. Other players may see your IP address. Online messages carry tags, fighter and costume choices, gameplay and shared progress. **Offline** skips signaling. Room codes group players and are shareable. Play with people you trust.
 
-Free roam and Battle royale support up to 32 fighters per area including CPUs. Use **Invite** for a link to the current area, mode and room. A Web Worker in one browser runs the fight. Host migration in these two modes tries to retain the latest snapshot. The 32-client load tests used the separate Node server. Adventure has its own room protocol and ends when the host leaves.
+Free Roam and Battle Royale support **32 slots per area**, including the host. Use **Invite** for the current area, mode and room. Everyone in a native room needs the same roster, either retail or Akaneia. A worker in one browser runs the shared Melee match. A replacement host can restore the last reported positions, percentages and round state. Common items drop back onto the map, while active attacks, grabs, projectiles and temporary effects can reset. Adventure has its own room protocol and ends when its host leaves.
 
 ### Automatic Akaneia roster
 
-Choose a US Mario cartridge image (Z64, V64 or N64) and a clean US Melee 1.02 disc (ISO or GCM). The browser downloads about 33 MB of patch instructions from this site and applies them in a background worker. Look for **Akaneia 1.0.1 · 31 fighters**. The seven additions are Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. You can also choose an already patched Akaneia 1.0.1 ISO to skip the download.
+Choose a US Mario cartridge image (Z64, V64 or N64) and a clean US Melee 1.02 disc (ISO or GCM). The browser downloads about 33 MB of patch instructions from this site and applies them in a background worker. Look for **Akaneia 1.0.1 · 32 fighters**. The seven additions are Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. You can also choose an already patched Akaneia 1.0.1 ISO to skip the download.
 
-The importer adds the menus, fighter files and costumes needed by the browser game in memory. Your files stay on your device and the ISO is unchanged. You can select **Remember files here** to reopen the roster without reapplying the patch. If you saved the earlier 24-fighter roster, choose **Clear files** and select both games once to upgrade. If the patch is unavailable or fails verification, the standard 24 fighters remain playable.
+The importer adds the menus, fighter files and costumes needed by the browser game in memory. Your files stay on your device and the ISO is unchanged. You can select **Remember files here** to reopen the roster without reapplying the patch. If you saved the earlier 25-fighter roster, choose **Clear files** and select both games once to upgrade. If the patch is unavailable or fails verification, the standard 25 fighters remain playable.
 
 The patch adds roster support only. For a full patched console disc and the mod’s other features, see [Team Akaneia’s official release](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1).
 
@@ -69,9 +69,9 @@ The patch adds roster support only. For a full patched console disc and the mod�
 3. Select a portrait, choose a costume and press **Ready to fight**. Choose a mode below the tag. The arrow underneath opens room options. The local launcher offers Adventure when the compiled files are present in `dist/engine/`. Source-only installs start in Free roam. You can switch characters during free roam with **F6** or **Fighter**.
 4. For a second local player, open the link from **Invite** in another browser window. **Remember files here** lets tabs in the same profile reuse your game data. Each browser profile needs its own import.
 
-**Akaneia on a Mac.** The local launcher looks for the existing build at `~/Projects/melee3d/build/akaneia/Akaneia-1.0.1.iso`. With a matching retail disc, the page overlays the verified character menus, stock icons and additional character and costume archives from that build in memory. Both original images stay unchanged. The picker shows **31 fighters** including Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. If the local build is unavailable or incompatible, a retail import gives **24 fighters**. To change the path set `AKANEIA_ISO` to the absolute path before launching. A direct Akaneia import works without the helper.
+**Akaneia on a Mac.** The local launcher looks for the existing build at `~/Projects/melee3d/build/akaneia/Akaneia-1.0.1.iso`. With a matching retail disc, the page overlays the verified character menus, stock icons and additional character and costume archives from that build in memory. Both original images stay unchanged. The picker shows **32 fighters** including Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. If the local build is unavailable or incompatible, a retail import gives **25 fighters**. To change the path set `AKANEIA_ISO` to the absolute path before launching. A direct Akaneia import works without the helper.
 
-On the optional Node server over Wi-Fi, choose your own Akaneia ISO for the extra fighters. Automatic patch downloads are enabled on the Pages build. If an opponent uses an extra character unavailable on your disc, your display uses a substitute model. Both players still receive the same fighter stats. Popo fights solo. Some equipment moves and cloth animations use approximations.
+On the optional Node server over Wi-Fi, choose your own Akaneia ISO for the extra fighters. Automatic patch downloads are enabled on the Pages build. In a native match Nana joins Popo, and Zelda can transform into Sheik. Some equipment effects and cloth animations use approximations.
 
 ## Free roam and Battle royale
 
@@ -99,7 +99,9 @@ Each course has a spinning star at its summit. Climb with double jumps, collect 
 
 Movement aims your attacks. Hold Q or E with a strike or special for a vertical variant. After a grab, attack to pummel or aim to throw. Press F6, choose a new fighter or costume, then confirm to switch in place. Escape cancels the change.
 
-Everyone has a short overhead tag. The browser's level-nine opponents react to attacks, shield, grab, use recovery moves and select different costumes. Their inputs go through the same physics as yours. This is a custom opponent controller. It does not execute the GameCube game's AI.
+**Fighters.** One native Melee match controls movement, grabs, throws, shields, damage, knockback and specials. Melee level-9 CPUs fill vacant slots. A player joining Free Roam replaces one CPU, and a CPU returns when that player leaves. Everyone has a short overhead tag. A source-only build without the Melee engine uses a separate JavaScript controller and separate rooms.
+
+**Items.** A first drop lands near players at the start of a fight. More drops appear near fighters during play. The selection rotates through the 35 common Melee items. Stand near one and press attack to pick it up. Attack again to use it, or aim and press grab to throw it. Walk into a star or mushroom to activate it. Fighters and CPUs can take the same drops. Special moves also create their own native projectiles.
 
 More damage means more knockback. Coins heal up to 18 percentage points. Falling out of a world or reaching 165% damage causes a KO. Free roam respawns you after 1.7 seconds. Stars are personal objectives for the current session. The stock icon, emblem and damage readout come from the local disc.
 
@@ -126,7 +128,7 @@ The default bind address is 127.0.0.1 on port 8640. For a managed network host s
 
 **How data moves.** The page reads the cartridge and selected archives from the disc. The full ISO stays on disk. No game image is uploaded. The optional loopback helper reads a fixed, verified subset of your local Akaneia build. Optional browser storage is per origin in IndexedDB. **Clear files** deletes that cache. WebSockets carry session data, fighter IDs, player tags, controls and world snapshots.
 
-**Node simulation.** By default a Web Worker in one browser simulates each area at 60 Hz. Node manages membership, relays inputs, checks messages and broadcasts 20 snapshots per second. If a host leaves, another participant resumes from the last snapshot. Some transient information, including CPU decisions, KO attribution history and exact coin cooldowns, resets on handoff. For a dedicated simulation set `SM64_ROM` to the absolute path of an operator-owned local cartridge before starting Node. That process computes collision directly. The cartridge must stay outside the public directory. The separate small arena always runs on Node.
+**Node simulation.** A Web Worker runs native map fights at 60 Hz. Node manages membership, relays inputs, checks messages and broadcasts 20 snapshots per second. Host handoff resets some temporary state, including CPU decisions, KO attribution history and exact coin cooldowns. On a source-only install, set `SM64_ROM` to the absolute path of an operator-owned local cartridge to run the JavaScript map simulation on Node. Keep the cartridge outside the public directory. The separate small arena always runs on Node in this configuration.
 
 Treat the default browser host as trusted. A modified host can falsify outcomes. Rooms live in memory. Codes separate matches but do not authenticate players. The prototype needs abuse controls, latency testing and hosting load tests before an unrestricted launch.
 
@@ -145,7 +147,7 @@ npm run build
 python3 -m http.server 8751 --bind 127.0.0.1 --directory dist
 ```
 
-Serve `dist/` over HTTPS or localhost. Omit the Melee build and `MELEE_BUILD` to use the fallback controller. Omit `ADVENTURE_BUILD` for the two fighting modes alone. Run `npm run build:base` with that variable unset to omit both the engine and the Akaneia patch. Generated third-party files stay outside version control.
+Serve `dist/` over HTTPS or localhost. Set `MELEE_BUILD` to include the native fighter engine. Omit `ADVENTURE_BUILD` to build only the two fighting modes. Omit `MELEE_BUILD` to use the JavaScript controller. Run `npm run build:base` to omit the Akaneia patch. Generated third-party files stay outside version control.
 
 The Pages build downloads [Team Akaneia’s 1.0.1 builder](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1) or uses an existing builder archive specified by `AKANEIA_BUILDER`. It verifies the archive and delta, removes secondary compression and keeps 13 independent VCDIFF windows. No game image is used in the build. The 33,074,991-byte delta is verified against a pinned SHA-256 digest and served separately from the source. The browser verifies the delta, each reconstructed window and the final 119-file roster. The patch remains third-party material. See [notices](NOTICES.md).
 
@@ -168,11 +170,15 @@ TEST_PATCH=1 npm test
 npm run test:patch
 # With the compiled Adventure build in dist/
 npm run test:adventure
+# With MELEE_BUILD set to the compiled fighter directory
+node tools/world-pads.mjs
+MELEE_ISO= node tools/world-pads.mjs
+npm run test:native-world -- --all-maps
 npm run test:world
 npm run test:explore
 npm run test:browser
 ```
 
-The browser checks require installed Chrome. The [Adventure checks](tools/adventure-browser.mjs) use the compiled engine, two tabs and local discovery to test an invite, movement, a grab, a pummel, an up throw, laser damage, depth rendering, live costume switching, Zelda and Sheik transformations, and disconnects. With a local disc, `test/moves.test.js` checks command data and runs every available fighter through grounded and airborne inputs on a flat test floor. See [research and test limits](RESEARCH.md). The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
+The browser checks require installed Chrome. The [Adventure checks](tools/adventure-browser.mjs) use the compiled engine, two tabs and local discovery to test an invite, movement, a grab, a pummel, an up throw, laser damage, depth rendering, live costume switching, Zelda and Sheik transformations, and disconnects. With a local disc, `test/moves.test.js` checks command data and runs every available fighter through grounded and airborne inputs on a flat test floor. See [research and test limits](RESEARCH.md). The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The native world check runs a Chrome host and 31 scripted WebSocket guests. It compares their snapshots and checks native attacks, items, inputs and CPU replacements. The separate world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
 
 See [notices and credits](NOTICES.md). Game files, patches, extracted assets and screenshots are excluded from the source archive.

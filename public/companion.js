@@ -38,11 +38,11 @@ function spit(serial, age, y, yaw) {
     return { serial, age, y, yaw }
 }
 
-export function readCompanion(game, m) {
+export function readCompanion(game, m, slot = 0) {
   m.partner = m.hat = m.spit = m.hiddenParts = undefined
   const kind = m.nativeKind
   if (!game._battleCompanion || (kind !== popo && kind !== kirby && kind !== dedede && kind !== watch)) return
-  const ptr = game._battleCompanion()
+  const ptr = game._battleCompanion(slot)
   if (!ptr || ptr % 4) return
   const data = game.HEAPF32.subarray(ptr >>> 2, (ptr >>> 2) + 16)
   if (kind === watch && data[0] > 0 && data[0] <= 128) m.hiddenParts = Uint16Array.from(data.subarray(1, 9))

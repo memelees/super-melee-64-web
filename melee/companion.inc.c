@@ -2,24 +2,26 @@
  * These visuals belong to a fighter's existing slot. A partner's coordinates
  * are relative to the leader, so recentering the course cannot split them. */
 static float companion[16];
-static unsigned spit_tick, spit_serial;
-static Vec3 spit_origin, spit_lane;
+static unsigned spit_tick[32], spit_serial[32];
+static Vec3 spit_origin[32], spit_lane[32];
 
 void web_spit_release(Fighter *victim, Fighter *catcher)
 {
-    if (catcher->player_idx || catcher->is_sub_fighter) return;
+    unsigned slot = catcher->player_idx;
+    if (slot >= 32 || catcher->is_sub_fighter) return;
     float x = 1, z = 0;
     m3d_GetLane(catcher, &x, &z);
-    spit_origin = victim->cur_pos;
-    spit_lane = (Vec3){ x * catcher->facing_dir, 0, z * catcher->facing_dir };
-    spit_tick = ticks;
-    spit_serial = spit_serial % 65535 + 1;
+    spit_origin[slot] = victim->cur_pos;
+    spit_lane[slot] = (Vec3){ x * catcher->facing_dir, 0, z * catcher->facing_dir };
+    spit_tick[slot] = ticks;
+    spit_serial[slot] = spit_serial[slot] % 65535 + 1;
 }
 
-float *battleCompanion(void)
+float *battleCompanion(unsigned slot)
 {
     memset(companion, 0, sizeof companion);
-    HSD_GObj *obj = Player_GetEntity(0);
+    if (slot >= 32) return companion;
+    HSD_GObj *obj = Player_GetEntity(slot);
     if (!obj) return companion;
     Fighter *lead = obj->user_data;
     /* Game & Watch swaps silhouettes and props in the native action
@@ -36,14 +38,14 @@ float *battleCompanion(void)
         if (kind != Ft_Kind_Kirby && kind < 27 && (!lead->u.kb.hat.jobj || lead->x2225_b2))
             companion[0] = kind + 1;
     }
-    if (lead->kind == 38 && spit_serial && ticks - spit_tick < 18) {
-        companion[11] = spit_serial;
-        companion[12] = (float)(ticks - spit_tick);
-        companion[13] = spit_origin.y - lead->cur_pos.y;
-        companion[14] = atan2f(spit_lane.x, spit_lane.z);
+    if (lead->kind == 38 && spit_serial[slot] && ticks - spit_tick[slot] < 18) {
+        companion[11] = spit_serial[slot];
+        companion[12] = (float)(ticks - spit_tick[slot]);
+        companion[13] = spit_origin[slot].y - lead->cur_pos.y;
+        companion[14] = atan2f(spit_lane[slot].x, spit_lane[slot].z);
     }
     if (lead->kind != Ft_Kind_Popo) return companion;
-    HSD_GObj *other = Player_GetEntityAtIndex(0, 1);
+    HSD_GObj *other = Player_GetEntityAtIndex(slot, 1);
     if (!other || other == obj) return companion;
     Fighter *fp = other->user_data;
     if (fp->is_sleeping || fp->kind != Ft_Kind_Nana) return companion;

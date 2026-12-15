@@ -110,10 +110,12 @@ function fade(actor, amount, metal, mesh = actor.model.object.children[0]) {
           }
         : base.onBeforeCompile
       copy.transparent = true
-      // The game lives beneath this transparent canvas. Write a single
-      // premultiplied silhouette to it even where body triangles overlap.
-      copy.premultipliedAlpha = true
-      copy.blending = THREE.NoBlending
+      // Adventure composites two canvases. Maps share a depth buffer with
+      // the stage, so there cloaking needs ordinary alpha blending.
+      if (!actor.worldSpace) {
+        copy.premultipliedAlpha = true
+        copy.blending = THREE.NoBlending
+      }
       return copy
     })
   }
@@ -190,6 +192,7 @@ function copyPower(actor, cache, hat, opacity, metal) {
     if (Number.isInteger(hat)) {
       try {
         actor.copy = makeCopyModel(cache, hat, actor.color, body)
+        if (actor.copy) actor.copy.worldSpace = actor.worldSpace
       } catch {
         // Older saved imports can be missing the optional copy archives.
       }
@@ -199,6 +202,17 @@ function copyPower(actor, cache, hat, opacity, metal) {
     actor.copy.pose()
     fade(actor.copy, opacity, metal, actor.copy.mesh)
   }
+}
+
+export function applyCostume(actor, state, cache, opacity, metal) {
+  fade(actor, opacity, metal)
+  if (actor.id === 'Gw') actor.model.parts?.(state?.hiddenParts)
+  if (actor.id === 'Kb') copyPower(actor, cache, state?.hat, opacity, metal)
+}
+
+export function releaseCostume(actor) {
+  releaseCopy(actor)
+  releaseTint(actor)
 }
 
 function releaseStar() {
@@ -241,8 +255,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
 
   function remove(slot, actor) {
     scene.remove(actor.root)
-    releaseCopy(actor)
-    releaseTint(actor)
+    releaseCostume(actor)
     if (actor.star) {
       scene.remove(actor.star)
       actor.star.geometry.dispose()
@@ -367,9 +380,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
       actor.root.matrix.fromArray(data, p + 8).scale(size)
       actor.root.matrixWorldNeedsUpdate = true
       animate(actor, tick, data[p + 4], data[p + 5], data[p + 7], state)
-      fade(actor, opacity, metal)
-      if (actor.id === 'Gw') actor.model.parts?.(state?.hiddenParts)
-      if (actor.id === 'Kb') copyPower(actor, cache, state?.hat, opacity, metal)
+      applyCostume(actor, state, cache, opacity, metal)
       if (view?.length === 16) {
         if (actor.id === 'Pp' && state?.partner && factories.Pp.partner)
           drawPartner(actor, slot, state.partner, opacity, metal, tick)

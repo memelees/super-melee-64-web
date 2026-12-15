@@ -1,4 +1,4 @@
-import { asInput, normalizeJoin, applySelection } from './public/protocol.js'
+import { asInput, normalizeJoin, applySelection, roomKey } from './public/protocol.js'
 import { serveAkaneia } from './local-akaneia.js'
 import { pack, unpack } from './public/wire.js'
 import { makeTerrain } from './public/terrain.js'
@@ -158,7 +158,7 @@ export function createArenaServer(rom = null, adventure = false) {
       online += room.peers.size
       if (!room.code) {
         modes[room.mode] += room.peers.size
-        counts[room.map][room.mode] = room.peers.size
+        counts[room.map][room.mode] += room.peers.size
       }
     }
     return { t: 'lobby', counts, mode: 'royale', online, players: modes.royale, modes, capacity: CAPACITY }
@@ -180,6 +180,7 @@ export function createArenaServer(rom = null, adventure = false) {
         mode: room.mode,
         map: room.map,
         expanded: room.expanded,
+        native: room.native,
         peers,
         previous: room.previous,
       })
@@ -212,10 +213,12 @@ export function createArenaServer(rom = null, adventure = false) {
     const data = normalizeJoin(msg)
     if (!data) return report(ws, 'Check the fighter, mode and six-character room code.')
     if (ws.room) return report(ws, 'Leave the current match before joining another.')
-    const key = data.map + '/' + data.mode + '/' + data.room
+    const key = roomKey(data)
     let room = rooms.get(key)
     if (!room) {
-      const terrain = level(data.map)
+      // Native matches need the elected browser's local disc, even if
+      // this server has the cartridge for JavaScript simulation.
+      const terrain = data.native ? null : level(data.map)
       const match =
         terrain || data.map === 'arena' ? createMatch(data.mode, terrain, data.map, data.expanded) : null
       room = {
@@ -224,6 +227,7 @@ export function createArenaServer(rom = null, adventure = false) {
         mode: data.mode,
         map: data.map,
         expanded: data.expanded,
+        native: data.native,
         match,
         peers: new Set(),
         inputs: new Map(),
@@ -259,14 +263,16 @@ export function createArenaServer(rom = null, adventure = false) {
         if (!room || room.match || room.leader !== ws) return
         if (!Number.isSafeInteger(msg.tick) || msg.tick < 0 || msg.tick <= (room.previous?.tick ?? -1)) return
         try {
-          const state = unpack(msg, room.map, room.mode)
-          if (state.players.length !== WORLD_CAPACITY) return
+          const state = unpack(msg, room.map, room.mode, room.expanded)
+          if (state.players.length !== WORLD_CAPACITY || !!state.native !== room.native) return
           for (const p of state.players)
             if (!p.bot) {
               const owner = [...room.peers].find((s) => s.id === p.id)
               if (owner) {
                 p.name = owner.player.name
-                p.fighter = owner.player.fighter
+                // The selection stays Zelda throughout a native transformation.
+                if (!(room.native && owner.player.fighter === 'Zd' && p.fighter === 'Sk'))
+                  p.fighter = owner.player.fighter
                 p.costume = owner.player.costume
               }
             }

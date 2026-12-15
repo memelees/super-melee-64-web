@@ -159,8 +159,9 @@ function bubble(color) {
   })
 }
 
-export function makeAdventureEffects(scene, cache) {
-  const models = itemModels(scene, cache)
+export function makeAdventureEffects(scene, cache, world) {
+  const models = itemModels(scene, cache, world)
+  const units = world?.units ?? 10
   const sphere = new THREE.SphereGeometry(1, 32, 18)
   const shields = shieldColors.map(bubble)
   const surface = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
@@ -179,10 +180,47 @@ export function makeAdventureEffects(scene, cache) {
     root.add(mesh)
     return mesh
   }
-  function draw(players, tick) {
+  function begin() {
     for (let i = 0; i < count; i++) pool[i].visible = false
     count = 0
     models.begin()
+  }
+  // Map scenes render in world coordinates with an ordinary Three camera,
+  // so matrix remains the identity. Adventure supplies its view below.
+  const identity = new THREE.Quaternion()
+  function add(effect, tick, facing) {
+    if (count >= 128) return
+    if (effect.itemKind != null && models.draw(effect, matrix)) return
+    const { kind, x, y, z, radius, vx = 0, vy = 0, vz = 0 } = effect
+    if (!kinds.has(kind) || !Number.isFinite(x + y + z + radius + vx + vy + vz) || radius <= 0) return
+    if (!items.has(kind)) items.set(kind, shape(kind))
+    const geometry = items.get(kind)
+    if (count === pool.length) {
+      const obj = new THREE.Mesh(geometry, surface)
+      scene.add(obj)
+      pool.push(obj)
+    }
+    const mesh = pool[count++]
+    mesh.geometry = geometry
+    mesh.visible = true
+    mesh.position.set(x, y, z).applyMatrix4(matrix)
+    if (!world && mesh.position.z > -85) {
+      mesh.visible = false
+      return
+    }
+    mesh.scale.setScalar(Math.min(radius, units * (kind === 'spark' ? 5.6 : 50)))
+    direction.set(vx, vy, vz)
+    if (direction.lengthSq() > 0) direction.transformDirection(matrix)
+    else if (facing) direction.setFromMatrixColumn(facing, 2).normalize()
+    else direction.copy(axis)
+    if (kind === 'turnip' || kind === 'star' || kind === 'spark' || kind === 'bomb')
+      mesh.quaternion.copy(world ? world.camera.quaternion : identity)
+    else mesh.quaternion.setFromUnitVectors(axis, direction)
+    if (kind === 'boomerang') mesh.rotateY(tick * 0.65)
+    else if (colors[kind] && kind !== 'sword') mesh.rotateZ(tick * 0.19)
+  }
+  function draw(players, tick) {
+    begin()
     const view = window.__sm64Camera
     if (!view || view.length !== 16 || typeof window.__sm64Effects !== 'function') return
     matrix.fromArray(view)
@@ -191,44 +229,19 @@ export function makeAdventureEffects(scene, cache) {
       if (!effects) continue
       for (const effect of effects) {
         if (count >= 128) return
-        if (effect.itemKind != null && models.draw(effect, matrix)) continue
-        const { kind, x, y, z, radius, vx = 0, vy = 0, vz = 0 } = effect
-        if (!kinds.has(kind) || !Number.isFinite(x + y + z + radius + vx + vy + vz) || radius <= 0) continue
-        if (!items.has(kind)) items.set(kind, shape(kind))
-        const geometry = items.get(kind)
-        if (count === pool.length) {
-          const obj = new THREE.Mesh(geometry, surface)
-          scene.add(obj)
-          pool.push(obj)
-        }
-        const mesh = pool[count++]
-        mesh.geometry = geometry
-        mesh.visible = true
-        mesh.position.set(x, y, z).applyMatrix4(matrix)
-        if (mesh.position.z > -85) {
-          mesh.visible = false
-          continue
-        }
-        mesh.scale.setScalar(Math.min(radius, kind === 'spark' ? 56 : 500))
-        direction.set(vx, vy, vz)
-        if (direction.lengthSq() > 0) direction.transformDirection(matrix)
-        else if (players.has(slot))
-          direction.setFromMatrixColumn(players.get(slot).root.matrix, 2).normalize()
-        else direction.copy(axis)
-        if (kind === 'turnip' || kind === 'star' || kind === 'spark' || kind === 'bomb')
-          mesh.quaternion.identity()
-        else mesh.quaternion.setFromUnitVectors(axis, direction)
-        if (kind === 'boomerang') mesh.rotateY(tick * 0.65)
-        else if (colors[kind] && kind !== 'sword') mesh.rotateZ(tick * 0.19)
+        add(effect, tick, players.get(slot)?.root.matrix)
       }
     }
   }
   return {
     shield,
+    begin,
+    add,
     draw,
     local: (effect) => models.draw(effect, cameraSpace),
     dispose() {
       models.dispose()
+      for (const mesh of pool) mesh.removeFromParent()
       sphere.dispose()
       for (const mat of shields) mat.dispose()
       for (const geometry of items.values()) geometry.dispose()

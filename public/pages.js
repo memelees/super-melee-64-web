@@ -1,6 +1,6 @@
 // GitHub Pages transport. One deterministic signaling ID per area, mode and room.
 // Only the elected host runs the simulation. Guests never receive the host's files.
-import { asInput, applySelection, normalizeJoin } from './protocol.js'
+import { asInput, applySelection, normalizeJoin, roomKey } from './protocol.js'
 import { unpack, pack } from './wire.js'
 import { CAPACITY, WORLD_CAPACITY } from './sim.js'
 
@@ -18,7 +18,7 @@ const prefix = () => {
   // Different deployments and wire versions must not accidentally meet each other.
   let hash = 2166136261
   for (const ch of new URL('./', location.href).href) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619)
-  return 'sm64w3-' + (hash >>> 0).toString(36)
+  return 'sm64w4-' + (hash >>> 0).toString(36)
 }
 // Chrome may decline same-device WebRTC when no usable local ICE pair exists.
 // After signaling confirms a host, offer an in-profile data channel first.
@@ -76,7 +76,7 @@ export class PagesSocket {
       const clean = normalizeJoin(msg)
       if (!clean) return this.emit({ t: 'error', message: 'Check your room code and fighter.' })
       this.user = { ...clean, id: identity() }
-      this.key = [prefix(), clean.map, clean.mode, clean.room || 'open'].join('-')
+      this.key = prefix() + '-' + roomKey(clean)
       if (msg.solo) return this.host(true)
       this.connect()
       return
@@ -191,7 +191,13 @@ export class PagesSocket {
       } else if (msg.t === 'frame' && this.active) {
         // Only allow bounded state packets from another browser.
         try {
-          const state = unpack(msg, this.user.map, this.user.mode)
+          const state = unpack(msg, this.user.map, this.user.mode, this.user.expanded)
+          if (
+            !!state.native !== this.user.native ||
+            (state.native && state.players.length !== WORLD_CAPACITY)
+          ) {
+            throw Error('Incompatible world update')
+          }
           if (!state.players.some((p) => p.id === this.user.id && !p.bot)) return
           this.previous = pack(state)
           this.emit(this.previous)
@@ -257,12 +263,13 @@ export class PagesSocket {
       }
     }
     this.joined()
-    const { map, mode, expanded } = this.user
+    const { map, mode, expanded, native } = this.user
     this.emit({
       t: 'lead',
       map,
       mode,
       expanded,
+      native,
       peers: this.members(),
       previous: this.previous,
       handoff: !!this.previous,
@@ -291,7 +298,7 @@ export class PagesSocket {
         }
         const clean = normalizeJoin(msg),
           u = this.user
-        if (!clean || clean.map !== u.map || clean.mode !== u.mode || clean.room !== u.room) {
+        if (!clean || roomKey(clean) !== roomKey(u)) {
           conn.close()
           return
         }
