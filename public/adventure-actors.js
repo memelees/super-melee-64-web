@@ -29,6 +29,44 @@ const fallback = { Sk: 'Zd', Wf: 'Fx', Sn: 'Fc', Ts: 'Pk', Dd: 'Dk', Lz: 'Kp', L
 const scale = 10 // SM64 units per native Melee unit.
 const nativePoses = { ...POSE, attack: POSE.jab }
 
+// Head joint in the rendered skeleton and distance from its pivot to
+// the back of the crown, in Melee units. Round fighters use their body.
+const crown = {
+  Mr: [22, 4.1],
+  Fx: [40, 3.4],
+  Ca: [38, 1.9],
+  Dk: [43, 2.9],
+  Kb: [5, 3.65],
+  Kp: [47, 4.6],
+  Lk: [39, 2.2],
+  Sk: [35, 2.05],
+  Ns: [23, 4.65],
+  Pe: [86, 2.7],
+  Pp: [18, 4.35],
+  Pk: [14, 2.7],
+  Ss: [41, 1.8],
+  Ys: [39, 3.1],
+  Pr: [5, 3.8],
+  Mt: [42, 3.6],
+  Lg: [22, 4.25],
+  Ms: [59, 2.1],
+  Zd: [88, 2.2],
+  Cl: [41, 2.3],
+  Dr: [22, 3.95],
+  Fc: [38, 3.75],
+  Pc: [15, 2.6],
+  Gw: [19, 3.1],
+  Gn: [19, 2.25],
+  Fe: [61, 2.2],
+  Wf: [40, 3.45],
+  Dd: [37, 3.4],
+  Lz: [23, 4.6],
+  Lc: [23, 4.65],
+  Sn: [9, 4.4],
+  De: [26, 5.3],
+  Ts: [23, 3.6],
+}
+
 // The two contexts cannot share a depth buffer. The engine already clips
 // and transforms each opaque triangle on the CPU. Replay its positions in
 // one depth-only draw, preserving occlusion by the level and moving props.
@@ -261,6 +299,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
   function remove(slot, actor) {
     scene.remove(actor.root)
     releaseCostume(actor)
+    actor.wings?.material.dispose()
     if (actor.star) {
       scene.remove(actor.star)
       actor.star.geometry.dispose()
@@ -292,6 +331,66 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
       players.set(slot, actor)
     }
     return actor
+  }
+
+  function wingCap(actor, state, tick, opacity) {
+    if (!(state?.capFlags & 8) || state.active === false) {
+      if (actor.wings) actor.wings.root.visible = false
+      return
+    }
+    const w = (actor.wings ??= effects.wings(actor.root))
+    const [joint, lift] = crown[actor.id] || [4, 4]
+    const head = actor.model.object.children[0].skeleton?.bones[joint]
+    const ratio = THREE.MathUtils.clamp(actor.shield.scale.x / 13, 0.85, 1.32)
+    // The costume can finish loading mid-flight. Read the current bone
+    // chain, inheriting the pose and model scale but never stretching a
+    // feather with a cartoon squash or a blinking head mesh.
+    const anchor = w.root.position
+    if (head) {
+      anchor.set(0, 0, 0)
+      for (let node = head; node && node !== actor.root; node = node.parent) {
+        if (node.matrixAutoUpdate) node.updateMatrix()
+        anchor.applyMatrix4(node.matrix)
+      }
+    } else anchor.set(0, 9 * ratio, 0)
+    anchor.y += lift
+    anchor.z -= lift * 0.55
+    w.root.scale.setScalar(ratio)
+    w.material.opacity = opacity
+    const air = !state.grounded
+    const fresh = !w.root.visible || w.tick === undefined || tick < w.tick || tick - w.tick > 5
+    w.root.visible = true
+    const elapsed = fresh ? 0 : tick - w.tick
+    const jumping = state.pose === POSE.doublejump || state.motion === 27 || state.motion === 28
+    // Peers supply position even when the fighter has its own multijump
+    // motion. Trigger one downstroke per renewed ascent, not every render.
+    const rise = !fresh && state.y > w.y + 0.25
+    if (fresh || !air) w.stroke = -Infinity
+    if (
+      air &&
+      ((jumping && (fresh || !w.jumping || state.frame < w.frame - 1)) || (rise && w.air && !w.rising))
+    )
+      w.stroke = tick
+    if (fresh || !air || Math.abs(state.y - w.y) > 0.25) w.rising = rise
+    w.air = air
+    w.jumping = jumping
+    w.frame = state.frame
+    w.y = state.y
+    w.tick = tick
+    const target = air ? 1 : 0
+    w.spread = fresh ? target : THREE.MathUtils.lerp(w.spread, target, 1 - Math.exp(-elapsed * 0.6))
+    const t = Math.min(1, (tick - w.stroke) / 9)
+    const flap = Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t)
+    const angle = 0.87 - 0.72 * w.spread + 0.055 * Math.sin(tick * 0.31) + 0.93 * flap
+    const sweep = 0.62 - 0.33 * w.spread
+    const length = 0.61 + 0.39 * w.spread
+    const gap = 0.42 + lift * 0.22
+    for (const side of [-1, 1]) {
+      const wing = side < 0 ? w.left : w.right
+      wing.position.x = side * gap
+      wing.rotation.set(0, side * sweep, side * angle, 'YXZ')
+      wing.scale.set(side * length, 0.84 + 0.16 * w.spread, 1)
+    }
   }
 
   // Only the leader occupies an SM64 player slot. Reuse its interpolated
@@ -440,6 +539,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
       actor.root.matrixWorldNeedsUpdate = true
       animate(actor, tick, data[p + 4], data[p + 5], data[p + 7], state)
       applyCostume(actor, state, cache, opacity, metal)
+      wingCap(actor, state, tick, opacity)
       if (view?.length === 16) {
         if (actor.id === 'Pp' && state?.partner && factories.Pp.partner)
           drawPartner(actor, slot + 16, state.partner, opacity, metal, tick)

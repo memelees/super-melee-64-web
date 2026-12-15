@@ -1,6 +1,7 @@
 // Course coordinates use ten units per Melee unit and two fighter steps
 // per course tick. Heights refer to the current tick's starting feet.
 export const WATER = 512
+export const WING_CAP = 32768
 const RIDING = 1024 | 2048 // Shell and wing flight
 const METAL = 4096
 const CAP_MANAGED = 8192
@@ -16,15 +17,19 @@ export function environment(instance, view, c, sub, dy) {
   env.fill(0)
   const flags = view[31] | CAP_MANAGED | (view[24] ? VANISH : 0)
   const wet = flags & WATER
-  env[0] = flags
+  // Wearing a cap is independent of the legacy, hosted SM64 flight
+  // action. Melee keeps the jump button and can still start aerials.
+  const wing = !!(flags & WING_CAP) && !(flags & (WATER | RIDING | METAL))
+  env[0] = flags & ~WING_CAP
+  env[14] = +wing
   // While CoopDX steers a shell or the wing cap, keep the hosted Melee
   // pose but do not feed those same controls to the combat callbacks.
   if (flags & RIDING) {
     const base = instance._battleBuffer() >>> 2
     instance.HEAPF32.fill(0, base + 3, base + 6)
   }
-  if (wet) {
-    env[1] = (view[32] - view[1]) * 0.1 - dy
+  if (wet) env[1] = (view[32] - view[1]) * 0.1 - dy
+  if (wet || wing) {
     env[2] = (c.up ? 0x10000 : 0) | (c.down ? 0x20000 : 0)
   }
   // A contact or a cannon release is an impulse, never a continuous force.
@@ -41,7 +46,7 @@ export function environment(instance, view, c, sub, dy) {
   env[10] = view[37] * 0.05
   env[12] = +(!!env[4] || !!env[5])
   view[39] = 1
-  view[40] = +(!wet && c.jump && c.up)
+  view[40] = +(!wet && !wing && c.jump && c.up) // Earlier course builds
 }
 
 // A coin heal or a capped percent can hide an underwater hit. Consume

@@ -78,6 +78,10 @@ edit('src/game/hud.c',
 void render_hud_mario_lives(void) {'''),
     ('gMarioState->character->hudHeadTexture.texture',
      'adventureStock ? (const Texture *)adventureStock : gMarioState->character->hudHeadTexture.texture'))
+edit('src/game/camera.c',
+    ('    update_lakitu(c);', '''    update_lakitu(c);
+    extern void adventure_wing_camera(struct Camera *);
+    adventure_wing_camera(c);'''))
 edit('src/game/mario.c',
     ('        while (inLoop) {', '''        if (adventure_step(gMarioState)) inLoop = FALSE;
         while (inLoop) {'''),

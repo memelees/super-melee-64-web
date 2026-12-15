@@ -164,6 +164,58 @@ function bubble(color) {
   })
 }
 
+// A layered fan of tapered feathers. Both sides use the same geometry.
+// Raised white ridges catch the light above a pale blue trailing edge.
+function wingGeometry() {
+  const points = [],
+    colors = [],
+    triangles = []
+  const sections = [
+    [0, 0.16],
+    [0.26, 0.82],
+    [0.58, 1],
+    [0.83, 0.72],
+    [0.96, 0.34],
+    [1, 0],
+  ]
+  const ridge = new THREE.Color(0xfffef7),
+    edge = new THREE.Color(0x6e8fc4)
+  const color = new THREE.Color()
+  function feather(length, rise, width, layer) {
+    const first = points.length / 3
+    for (const [i, [t, radius]] of sections.entries()) {
+      const arch = 4 * t * (1 - t)
+      for (let j = 0; j < 8; j++) {
+        const a = (j * Math.PI) / 4,
+          lateral = Math.cos(a),
+          depth = Math.sin(a)
+        const y = lateral * width * radius
+        points.push(
+          length * t - (rise * y) / length,
+          rise * t + 0.63 * arch + y,
+          layer * arch - 0.8 * t * t + 0.46 * radius * depth,
+        )
+        color.copy(edge).lerp(ridge, Math.min(1, 0.21 + 0.61 * Math.abs(depth) + 0.19 * lateral + 0.27 * t))
+        colors.push(color.r, color.g, color.b)
+        if (i === 0) continue
+        const k = first + i * 8 + j,
+          next = first + i * 8 + ((j + 1) % 8)
+        triangles.push(k - 8, next - 8, k, next - 8, next, k)
+      }
+    }
+  }
+  feather(10.8, 2.15, 1.22, -0.16)
+  feather(9, 0.25, 1.16, -0.34)
+  feather(7.25, -1.32, 1.1, -0.52)
+  feather(5.35, -2.45, 1, -0.7)
+  feather(3.25, -2.85, 0.9, -0.86)
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(triangles)
+  return geometry
+}
+
 // Compact pixel letters and the red cap palette match the engine's
 // outlined default network tags. Each row is five pixels wide.
 const glyphs = {
@@ -338,6 +390,7 @@ export function makeAdventureEffects(scene, cache, world) {
   const models = itemModels(scene, cache, world)
   const units = world?.units ?? 10
   const sphere = new THREE.SphereGeometry(1, 32, 18)
+  let feathers
   const shields = shieldColors.map(bubble)
   const surface = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
   const items = new Map(),
@@ -346,6 +399,16 @@ export function makeAdventureEffects(scene, cache, world) {
     matrix = new THREE.Matrix4(),
     direction = new THREE.Vector3()
   let count = 0
+  function wings(parent) {
+    feathers ??= wingGeometry()
+    const root = new THREE.Group()
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true })
+    const left = new THREE.Mesh(feathers, material)
+    const right = new THREE.Mesh(feathers, material)
+    root.add(left, right)
+    parent.add(root)
+    return { root, left, right, material }
+  }
   function shield(slot, root, radius, center) {
     const mesh = new THREE.Mesh(sphere, shields[slot % shields.length])
     mesh.visible = false
@@ -423,6 +486,7 @@ export function makeAdventureEffects(scene, cache, world) {
     }
   }
   return {
+    wings,
     shield,
     begin,
     add,
@@ -433,6 +497,7 @@ export function makeAdventureEffects(scene, cache, world) {
       models.dispose()
       for (const mesh of pool) mesh.removeFromParent()
       sphere.dispose()
+      feathers?.dispose()
       for (const mat of shields) mat.dispose()
       for (const geometry of items.values()) geometry.dispose()
       surface.dispose()

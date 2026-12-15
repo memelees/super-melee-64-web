@@ -29,7 +29,8 @@ Move the pointer and click **Controls** for in-game help. Press **F6** or click 
 | Camera mode | C | R3 |
 | Jump, jump again or swim | Space or L | X or Y |
 | Rise or dive underwater | Q or E | LB or LT |
-| Take off with the Wing Cap | Q + jump | LB + jump |
+| Wing Cap flap or climb | Tap or hold Space or L | Tap or hold X or Y |
+| Wing Cap dive | Hold E | Hold LT |
 | Talk or confirm | F or Space | X or Y |
 | Attack | J or comma | A |
 | Special | K | B |
@@ -52,7 +53,7 @@ Free Roam cycles through all 35 common Melee items. Each player can contribute o
 
 **Native fighters.** Free Roam runs two ticks of the Melee simulation for each course update. It uses Smash Royale's 3D controls and the multiplayer and traversal code from Super Melee 64. Hits use the defender’s own hurt volumes, guard and damage state. During a grab the attacker runs the pair together, including escape inputs, until the victim breaks free or resumes their own launch. Try holding Kirby's inhale through contact with Mario, then using the copied special. Sonic can target nearby players in midair.
 
-**Water and caps.** Steer and fight underwater. Use Q to rise and E to dive. Damage also costs air. The Metal Cap lets you walk on the bottom and protects against lava. A normal lava hit deals 24% and launches you. The Vanish Cap activates the native cloak. With a Wing Cap, hold Q and jump to fly.
+**Water and caps.** Steer and fight underwater. Use Q to rise and E to dive. Damage also costs air. The Metal Cap lets you walk on the bottom and protects against lava. A normal lava hit deals 24% and launches you. The Vanish Cap activates the native cloak. With the Wing Cap, keep using your fighter’s midair jump. Tap jump to flap again, or hold it to keep climbing. Release to glide, steer with the movement stick or WASD, and hold E or LT to dive. You can use aerial attacks and specials in flight. The cap wears off on the course timer.
 
 **Updating.** Refresh every tab before joining. Earlier releases use a different multiplayer protocol. If you remembered your files before this update, select **Clear files** and open both games again to refresh the fighter, partner and copy archives. Your campaign save is separate.
 
@@ -189,8 +190,11 @@ TEST_PATCH=1 npm test
 npm run test:patch
 # With the compiled campaign in dist/
 npm run test:adventure
-node tools/campaign-pads.mjs
 # With MELEE_BUILD set to the compiled fighter directory
+node tools/campaign-pads.mjs
+node tools/wing-pads.mjs
+MELEE_ISO= node tools/wing-pads.mjs
+node tools/native-pair.mjs --items
 node tools/world-pads.mjs
 MELEE_ISO= node tools/world-pads.mjs
 npm run test:native-world -- --all-maps

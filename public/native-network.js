@@ -143,7 +143,7 @@ export function readExtension(b, a, prior) {
     percent: f(280),
     frame: f(284),
     hits,
-    capFlags: b[279] & 7,
+    capFlags: b[279] & 15,
     link: b[274],
     target: b[275],
     serial: u(276),
@@ -381,8 +381,13 @@ export function nativeNetwork() {
     return call(7, peer, id) === 0
   }
   function stop() {
-    finish()
-    for (const { peer } of live.values()) drop(peer)
+    if (game?.networkFailed) {
+      pair = null
+      live.clear()
+    } else {
+      finish()
+      for (const { peer } of live.values()) drop(peer)
+    }
     last = undefined
     game = undefined
   }

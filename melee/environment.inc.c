@@ -5,7 +5,7 @@
  * 0 environment flags, 1 water surface above feet, 2 swim buttons,
  * 3 lava contact (1 floor, 2 wall), 4..5 outward normal XZ, 6 headroom,
  * 7 launch (1 tumble, 2 cannon), 8..10 launch or slide velocity,
- * 11 lava damage, 12 wall contact, 13 gap, 14 reserved,
+ * 11 lava damage, 12 wall contact, 13 gap, 14 Wing Cap worn,
  * 15 applied damage this tick (output, for underwater air loss).
  */
 #include "smb/bridge_protocol.h"
@@ -31,9 +31,12 @@ static int courseActive;
 int courseEnvironmentActive(void) { return courseActive; }
 #define host_world courseActive
 #define smb_embed_active courseEnvironmentActive
+#define smb_native_water_physics courseSwimPhysics
 #include "smb/environment_parts.inc"
+#undef smb_native_water_physics
 #undef smb_embed_active
 #undef host_world
+#include "wing.inc.c"
 
 void smb_native_wall_reset(Fighter *fp) {
     if (!fp->player_idx)
@@ -44,6 +47,7 @@ void smb_native_wall_reset(Fighter *fp) {
  * approach, and a timely stick flick away. Record a wall side, not a fake
  * collision-line index: the real wall belongs to the SM64 course. */
 int smb_native_wall_before_input(Fighter *fp) {
+    if (wingInput(fp)) return 1;
     if (!courseActive || !courseWall || courseWallAge >= 254 || !fp->can_walljump ||
         fp->player_idx || fp->is_sub_fighter || fp->ground_or_air != GA_Air ||
         fp->motion_id < ftCo_MS_JumpF || fp->motion_id > ftCo_MS_FallSpecialB ||
@@ -74,6 +78,7 @@ static unsigned environmentInput(float *a, unsigned b) {
     for (int i = 0; i < 16; ++i)
         if (!isfinite(courseSample[i]) || fabsf(courseSample[i]) > 1000000.f)
             courseSample[i] = 0;
+    if (a[0] || !courseSample[14]) memset(wing, 0, sizeof wing);
     SmbInput *cmd = &courseInput;
     *cmd = (SmbInput){0};
     cmd->flags = (unsigned)(int)courseSample[0] &

@@ -8,7 +8,7 @@ extern u32 perform_water_full_step(struct MarioState *, Vec3f);
 extern void apply_water_current(struct MarioState *, Vec3f);
 
 // Match the local fighter's traversal flags. These never enter a room packet.
-enum { AD_SLIDE = 32, AD_WATER = 512, AD_SHELL = 1024, AD_WING = 2048, AD_METAL = 4096 };
+enum { AD_SLIDE = 32, AD_WATER = 512, AD_SHELL = 1024, AD_WING = 2048, AD_METAL = 4096, AD_WING_CAP = 32768 };
 
 static struct {
     float x, y, z, yaw, intended, stick, grounded, vx, vy, vz;
@@ -87,6 +87,9 @@ static int adventure_free(struct MarioState *m, int flags, int launch) {
         (m->input & (INPUT_FIRST_PERSON | INPUT_SQUISHED)) ||
         m->quicksandDepth > 1 || gWarpTransition.isActive) return 0;
     if (flags & (AD_WING | AD_SHELL)) return 2;
+    // The tower spawns the player already airborne. Give the native
+    // fighter the same air control here as after picking up a red box.
+    if (m->action == ACT_FLYING && (flags & AD_WING_CAP)) return 2;
     if (m->riddenObj) return 0;
     if (launch) return 2;
     switch (m->action) {
@@ -123,7 +126,8 @@ static void adventure_movement(struct MarioState *m) {
     adventureControl = false;
     if (m->heldObj && (m->input & INPUT_B_PRESSED)) adventure_throw(m);
     int flags = (m->flags & MARIO_METAL_CAP) ? AD_METAL : 0;
-    if (m->action == ACT_FLYING) flags |= AD_WING;
+    if (m->flags & MARIO_WING_CAP) flags |= AD_WING_CAP;
+    if (m->action == ACT_FLYING && !(flags & AD_WING_CAP)) flags |= AD_WING;
     else if (m->action & ACT_FLAG_RIDING_SHELL) flags |= AD_SHELL;
     else if (m->waterLevel > -10000 && m->pos[1] < m->waterLevel + (adventureWet ? 20 : -70)) flags |= AD_WATER;
     int launch = m->action == ACT_SHOT_FROM_CANNON ? 2 :
@@ -196,12 +200,8 @@ static void adventure_movement(struct MarioState *m) {
     if (!free || !fighterStep.control || m->heldObj || m->action != adventureAction ||
         (free == 2 && !adventureNative) || (flags & (AD_SHELL | AD_WING))) return;
     if (!isfinite(fighterStep.vx+fighterStep.vy+fighterStep.vz+fighterStep.yaw)) return;
-    if ((m->flags & MARIO_WING_CAP) && !grounded && fighterStep.fly) {
-        m->forwardVel = fmaxf(32, hypotf(m->vel[0],m->vel[2]));
-        m->faceAngle[0] = 0;
-        set_mario_action(m, ACT_FLYING, 0);
-        return;
-    }
+    if (m->action == ACT_FLYING && m->area->camera->mode == CAMERA_MODE_BEHIND_MARIO)
+        set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
     if (launch) {
         m->invincTimer = 30;
         m->faceAngle[0] = m->marioObj->header.gfx.angle[0] = 0;
@@ -340,4 +340,45 @@ static int adventure_step(struct MarioState *m) {
     set_character_animation(m, m->action == ACT_FREEFALL ? CHAR_ANIM_GENERAL_FALL :
         m->action == ACT_WALKING ? CHAR_ANIM_RUNNING : CHAR_ANIM_IDLE_HEAD_CENTER);
     return 1;
+}
+
+// Keep the course camera's heading and zoom controls, but lift the eye
+// above a flying fighter. Lakitu normally stays close to the floor during
+// jumps, which leaves only sky in view after a few consecutive air jumps.
+void adventure_wing_camera(struct Camera *camera) {
+    static float blend;
+    static u32 frame;
+    struct MarioState *m = gMarioState;
+    if (!m || !m->marioObj || !camera || camera->cutscene || gWarpTransition.isActive ||
+        m->action == ACT_FIRST_PERSON || !adventureControl) {
+        blend = 0;
+        return;
+    }
+    if (gGlobalTimer - frame > 1) blend = 0;
+    frame = gGlobalTimer;
+    int flying = adventureNative && (m->flags & MARIO_WING_CAP) && (m->action & ACT_FLAG_AIR)
+                 && !((int)fighterStep.flags & (AD_WATER | AD_SHELL));
+    blend = flying ? fminf(1.f, blend + .10f) : fmaxf(0.f, blend - .085f);
+    if (!blend) return;
+
+    Vec3f origin = {m->pos[0], m->pos[1] + 95.f, m->pos[2]};
+    float distance = hypotf(gLakituState.pos[0] - gLakituState.focus[0],
+                            gLakituState.pos[2] - gLakituState.focus[2]);
+    distance = fminf(1400.f, fmaxf(840.f, distance));
+    float height = fminf(1.f, fmaxf(0.f, (m->pos[1] - m->floorHeight) / 1300.f));
+    Vec3f offset = {distance * sins(gLakituState.yaw), distance * (.34f + .32f * height),
+                    distance * coss(gLakituState.yaw)};
+    Vec3f hit;
+    struct Surface *wall;
+    find_surface_on_ray(origin, offset, &wall, hit, 3.f);
+    if (wall) {
+        vec3f_copy(offset, hit);
+        vec3f_sub(offset, origin);
+        vec3f_mul(offset, .89f);
+    }
+    for (int i = 0; i < 3; ++i) {
+        gLakituState.pos[i] += blend * (origin[i] + offset[i] - gLakituState.pos[i]);
+        float aim = origin[i] - (i == 1 ? .12f * distance : 0.f);
+        gLakituState.focus[i] += blend * (aim - gLakituState.focus[i]);
+    }
 }

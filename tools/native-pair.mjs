@@ -90,6 +90,9 @@ async function check(id, opponent, distance, damage, expectedMotion, item) {
         if (item.throw) view[30] = c.mag = c.stickY = +(i >= 38 && i < 44)
       } else if (who === a) {
         c.special = (i >= 4 && i < 19) || (i >= 65 && i < 73) || (i >= 100 && i < 109)
+        // Walk with a swallowed opponent. Changing speeds calls back into
+        // Dedede's SpecialN_ASWalk with the native walk cycle's frame.
+        if (id === 'De') view[30] = c.mag = c.stickY = i < 38 ? 0 : i < 53 ? 1 : i < 61 ? 0.45 : 0
       }
       const hits = []
       assert(
@@ -135,7 +138,14 @@ async function check(id, opponent, distance, damage, expectedMotion, item) {
         }
       }
     }
-    if (id === 'De' && i === 90) assert.equal(b.state.nativeHeld, false, 'Spit did not release the opponent')
+    if (!item && id === 'De') {
+      if (i === 60) {
+        assert(b.state.nativeHeld, 'Dedede lost the opponent while walking')
+        assert(moves.has(355) && moves.has(357), 'Missing slow or fast walk while carrying the opponent')
+        assert.equal(a.state.motion, 356, 'Expected the middle walk after slowing down')
+      }
+      if (i === 90) assert.equal(b.state.nativeHeld, false, 'Spit did not release the opponent')
+    }
   }
   assert.equal(b.state.percent, damage)
   if (expectedMotion) assert(moves.has(expectedMotion), 'Missing native state ' + expectedMotion)

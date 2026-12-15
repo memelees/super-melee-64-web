@@ -139,6 +139,26 @@ static void web_star_spit(HSD_GObj* victim, HSD_GObj* catcher)
     ftCo_Fall_Enter(victim);
 }
 ''' + anchor)
+anchor = 'static uint32_t diddy_release_targets[2];'
+assert source.count(anchor) == 1
+source = source.replace(anchor, '''#include <melee/ft/ftwalkcommon.h>
+/* Eating a fighter uses the common walk transitions. The native callback
+ * supplies the adjusted animation frame in f1 to Dedede's original script. */
+static uint32_t web_dedede_walk;
+static void web_dedede_walk_enter(HSD_GObj* object, float frame)
+{
+    uint32_t handle = object_handle(object);
+    after_native();
+    m3d_vm_call_original_f32(5, web_dedede_walk, &handle, 1, &frame, 1);
+    before_native();
+}
+static void web_dedede_walk_check(HSD_GObj* object, uint32_t callback)
+{
+    if (!object || actor(object)->index != 5 || callback != web_dedede_walk)
+        m3d_vm_fail("Unexpected Dedede walk callback");
+    ftWalkCommon_800DFEC8(object, web_dedede_walk_enter);
+}
+''' + anchor)
 anchor = '        const char* names[2]={"SpecialS_BreakDetach"'
 assert source.count(anchor) == 1
 file.write_text(source.replace(anchor, '''        uint32_t spit=m3d_vm_symbol(5,"AS_EnterStarSpitState");
@@ -146,4 +166,9 @@ file.write_text(source.replace(anchor, '''        uint32_t spit=m3d_vm_symbol(5,
         const struct M3dNativeCall spit_hook={spit,(void(*)(void))web_star_spit,M3D_VOID,2,
             {M3D_OBJECT,M3D_OBJECT},{-1,-1},{1,1}};
         m3d_native_register(&spit_hook);
+        web_dedede_walk=m3d_vm_symbol(5,"SpecialN_ASWalk");
+        if (!web_dedede_walk) m3d_vm_fail("Missing Dedede walk state");
+        const struct M3dNativeCall walk_hook={0x800dfec8,(void(*)(void))web_dedede_walk_check,M3D_VOID,2,
+            {M3D_OBJECT,M3D_U32},{-1,-1},{1,0}};
+        m3d_native_register(&walk_hook);
 ''' + anchor))

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { environment, environmentAfter, WATER } from '../public/environment.js'
+import { environment, environmentAfter, WATER, WING_CAP } from '../public/environment.js'
 
 function fixture(flags = 0) {
   const instance = {
@@ -93,4 +93,23 @@ test('older engines skip the optional transfer and invalid samples cannot overwr
   instance._battleEnvironment = () => 295 * 4
   assert.throws(() => environment(instance, view, {}, 0, 0), /traversal buffer/)
   assert(instance.HEAPF32.every((value) => value === 5))
+})
+
+test('Wing Cap leaves jump and attack with Melee and expires on the next tick', () => {
+  const { instance, view, sample } = fixture(WING_CAP)
+  const pad = instance.HEAPF32.subarray(4, 20)
+  pad.set([0x500, 0.65, -1], 3)
+  environment(instance, view, { jump: true, up: true }, 0, 0)
+  assert.equal(sample()[14], 1)
+  assert.equal(sample()[0], 8192)
+  assert.equal(view[40], 0)
+  assert.equal(pad[3], 0x500)
+  assert.equal(pad[5], -1)
+  environment(instance, view, { down: true }, 1, 1)
+  assert.equal(sample()[2], 0x20000)
+  for (const flags of [WING_CAP | WATER, WING_CAP | 1024, WING_CAP | 4096, 0]) {
+    view[31] = flags
+    environment(instance, view, {}, 0, 0)
+    assert.equal(sample()[14], 0)
+  }
 })

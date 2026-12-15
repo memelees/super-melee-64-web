@@ -14,7 +14,7 @@ const actor = {
   motion: 221,
   frame: 14.5,
   grounded: true,
-  capFlags: 5,
+  capFlags: 9,
   x: 0,
   y: 0,
   z: 0,
@@ -56,7 +56,7 @@ test('Unaligned packet preserves the release impulse, grab state and full native
   assert.deepEqual(a.state, state)
   assert.equal(a.target, 8)
   assert.equal(a.motion, 221)
-  assert.equal(a.capFlags, 5)
+  assert.equal(a.capFlags, 9)
   assert.deepEqual(a.hits, [sweep])
   assert.equal(a.percent, actor.percent)
 })

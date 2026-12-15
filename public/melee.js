@@ -6,7 +6,11 @@ import { controller } from './fighter-step.js'
 import { article } from './articles.js'
 
 export function adventureCombat(factories, cache, damage, identity, transform, battle) {
-  let fighter, current, costume, scene
+  let fighter,
+    current,
+    costume,
+    scene,
+    lastRecovery = -Infinity
   const crowd = campaignCrowd(!!factories.Sn)
   window.__sm64Crowd = () => (scene?.crowd && !scene.networkFailed ? crowd.crowd : null)
   const duel = makeDuel(factories, cache)
@@ -18,7 +22,12 @@ export function adventureCombat(factories, cache, damage, identity, transform, b
   }
   window.__sm64Fight = (view, strike, floorAt, nearest, blocked) => {
     const mine = identity()
-    if (mine.fighter !== fighter || (battle && mine.costume !== costume)) {
+    // A fatal actor callback invalidates the entire WebAssembly match.
+    // Keep the course, room, health and last CPU poses. Retry once, then
+    // stay on the compatibility controller if the same problem recurs.
+    const recover = scene?.crowd && scene.networkFailed && performance.now() - lastRecovery > 30000
+    if (mine.fighter !== fighter || (battle && mine.costume !== costume) || recover) {
+      if (recover) lastRecovery = performance.now()
       costume = mine.costume
       fighter = mine.fighter
       const previous = current?.state
@@ -27,6 +36,7 @@ export function adventureCombat(factories, cache, damage, identity, transform, b
       // would treat a held down special as a second button press.
       const transformed =
         !!scene &&
+        !scene.networkFailed &&
         previous?.swapped &&
         previous.motion != null &&
         ((previous.id === 'Zd' && fighter === 'Sk') || (previous.id === 'Sk' && fighter === 'Zd'))
