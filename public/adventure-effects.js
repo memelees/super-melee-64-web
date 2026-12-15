@@ -108,6 +108,14 @@ function shape(kind) {
       ring(white, 0, 0, 0, 0.86, 0.94, 1, 1)
       break
     case 'spark':
+      // Leave the middle open so the pose remains visible on contact.
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4
+        const r = i % 2 ? 0.54 : 0.73
+        gem(i % 2 ? white : gold, -r * Math.sin(a), r * Math.cos(a), 0, 0.085, r * 0.66, 0.08, 0, 0, a)
+      }
+      ring(color, 0, 0, 0, 0.39, 0.39, 0.39)
+      break
     case 'electric':
       for (let i = 0; i < 4; i++) gem(i % 2 ? white : color, 0, 0, 0, 0.17, 1.35, 0.17, i * 0.3, 0, i * 0.785)
       ball(white, 0, 0, 0, 0.61, 0.61, 0.61)
@@ -192,7 +200,11 @@ export function makeAdventureEffects(scene) {
         mesh.geometry = geometry
         mesh.visible = true
         mesh.position.set(x, y, z).applyMatrix4(matrix)
-        mesh.scale.setScalar(Math.min(radius, 500))
+        if (mesh.position.z > -85) {
+          mesh.visible = false
+          continue
+        }
+        mesh.scale.setScalar(Math.min(radius, kind === 'spark' ? 56 : 500))
         direction.set(vx, vy, vz)
         if (direction.lengthSq() > 0) direction.transformDirection(matrix)
         else if (players.has(slot))

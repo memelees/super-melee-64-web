@@ -3,6 +3,7 @@
 import { POSE as P } from './moves.js'
 
 const SHOT = 1,
+  TRAVEL = 4,
   GRAB = 16,
   GROUND = 64,
   AIR = 128
@@ -718,7 +719,7 @@ export function makeDuel(factories, cache) {
     } else {
       if (!(h.flags & SHOT) || h.growth || h.base) pair = null
       const yaw =
-        h.flags & SHOT && (h.bx !== h.ax || h.bz !== h.az)
+        h.flags & (SHOT | TRAVEL) && (h.bx !== h.ax || h.bz !== h.az)
           ? Math.atan2(h.bx - h.ax, h.bz - h.az)
           : distance(a, m) < 5
             ? a.yaw

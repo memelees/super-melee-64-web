@@ -365,3 +365,12 @@ test('special catches automatically follow through with scripted contacts and re
     assert(!a.m.locked)
   }
 })
+
+test('a rushing fighter who has already crossed the target launches it in the travel direction', () => {
+  const { a, b, step } = game()
+  a.m.z = 140
+  step([hit(84, 10, 4)])
+  step()
+  assert.equal(b.m.percent, 10)
+  assert(b.m.vz > 0)
+})

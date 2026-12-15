@@ -182,7 +182,9 @@ export function specialTick(ctx) {
     world(
       {
         source: m.specialSource,
-        flags,
+        // Traveling body attacks launch along their sweep even when
+        // the sender has already passed the victim by the next packet.
+        flags: flags | (Math.hypot(m.vx, m.vz) > 32 ? 4 : 0),
         ax: bx - m.vx * 0.5,
         ay: by - m.vy * 0.5,
         az: bz - m.vz * 0.5,

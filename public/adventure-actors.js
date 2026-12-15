@@ -202,8 +202,12 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     }
     for (let i = 0, p = header; i < count; ++i, p += stride) {
+      // A launch can send an opponent through Lakitu. Fade the model
+      // near the camera so it cannot fill the local player's view.
       const slot = data[p],
-        opacity = data[p + 6] * fadeAmount
+        depth = -data[p + 22],
+        near = slot ? THREE.MathUtils.smoothstep(depth, 175, 335) : 1,
+        opacity = data[p + 6] * fadeAmount * near
       if (opacity <= 0.005) continue
       let id = String.fromCharCode(data[p + 1], data[p + 2])
       let color = data[p + 3]
