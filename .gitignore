@@ -12,3 +12,6 @@ node_modules/
 *.zip
 .env*
 dist/
+*.xdelta
+*.vcdiff
+*.7z

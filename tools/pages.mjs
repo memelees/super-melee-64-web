@@ -20,6 +20,9 @@ const files = [
   'main',
   'music',
   'pages',
+  'patch',
+  'patch-worker',
+  'vcdiff',
   'protocol',
   'sim',
   'stage',
@@ -55,8 +58,10 @@ for (const file of [
 ]) {
   await copyFile(root + 'node_modules/' + file, to + 'vendor/' + file.split('/').at(-2) + '-LICENSE.txt')
 }
+const patch = process.argv.includes('--akaneia')
+if (patch) await import('./roster-patch.mjs')
 const html = (await readFile(root + 'public/index.html', 'utf8'))
-  .replace('<html lang="en">', '<html lang="en" data-host="pages">')
+  .replace('<html lang="en">', '<html lang="en" data-host="pages"' + (patch ? ' data-akaneia' : '') + '>')
   .replace(
     '<script type="module" src="main.js">',
     '<script src="./vendor/peerjs.min.js"></script>\n<script type="module" src="main.js">',

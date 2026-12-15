@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path'
 import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { readDisc } from './public/import.js'
-import { overlayNames, overlayLength, overlaySHA256 } from './public/akaneia.js'
+import { packOverlay, overlaySHA256 } from './public/akaneia.js'
 
 function permitted(request) {
   const { headers, socket } = request
@@ -29,15 +29,8 @@ async function prepare(path) {
   const file = await openAsBlob(path)
   if (file.size !== 1459978240) return
   const { read } = await readDisc(file)
-  const data = Buffer.alloc(overlayLength)
-  let offset = overlayNames.length * 4
-  for (const [i, name] of overlayNames.entries()) {
-    const bytes = await read(name)
-    data.writeUInt32BE(bytes.length, i * 4)
-    data.set(bytes, offset)
-    offset += bytes.length
-  }
-  if (offset !== data.length || createHash('sha256').update(data).digest('hex') !== overlaySHA256) return
+  const data = Buffer.from(await packOverlay(read))
+  if (createHash('sha256').update(data).digest('hex') !== overlaySHA256) return
   return data
 }
 

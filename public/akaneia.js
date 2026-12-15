@@ -1,6 +1,5 @@
-// Optional overlay for the local launcher. Requests contain no source bytes.
-// The fixed checksum covers the two menus and added fighter and costume
-// files. The local helper checks it before sending anything.
+// Both import paths build the same in-memory overlay. Only the patch
+// instructions ever leave the static site, and disc bytes stay local.
 import { costumeFiles } from './costumes.js'
 const replacement = ['MnSlChr.usd', 'IfAll.usd']
 const stockColors = new Set(costumeFiles(false))
@@ -15,7 +14,7 @@ export const overlayLength = 58398923
 export const overlaySHA256 = '6808b68eaa019de594483561a57c4de0453473289c9e57288dda10339f45bd28'
 const retailTableSHA256 = 'ef099ee0edf64189544d36fe8e4be2293282d595eef27715df8aacb95fc6d4d7'
 
-async function checksum(bytes) {
+export async function checksum(bytes) {
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, '0')).join('')
 }
@@ -67,30 +66,69 @@ function overlay(file, header, table, data) {
   return new Blob([header, file.slice(header.byteLength), next, data])
 }
 
-export async function autoAkaneia(file) {
-  // Wi-Fi and hosted games use only files selected in the browser.
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(globalThis.location?.hostname)) return file
+// Emit a table of big-endian lengths followed by the corresponding archives.
+export async function packOverlay(read) {
+  const data = new Uint8Array(overlayLength)
+  const sizes = new DataView(data.buffer)
+  let offset = overlayNames.length * 4
+  for (const [i, name] of overlayNames.entries()) {
+    const bytes = await read(name, false)
+    sizes.setUint32(i * 4, bytes.length)
+    data.set(bytes, offset)
+    offset += bytes.length
+  }
+  if (offset !== data.length) throw Error('Incomplete Akaneia roster.')
+  return data.buffer
+}
+
+async function fromLauncher() {
+  const response = await fetch('/local-akaneia', {
+    mode: 'same-origin',
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    headers: { 'X-Arena-Local': '1' },
+    signal: AbortSignal.timeout(8000),
+  })
+  if (response.status !== 200 || Number(response.headers.get('Content-Length')) !== overlayLength) return null
+  return response.arrayBuffer()
+}
+
+function inBrowser(file, report) {
+  const worker = new Worker(new URL('./patch-worker.js', import.meta.url), { type: 'module' })
+  return new Promise((resolve, reject) => {
+    worker.onerror = worker.onmessageerror = () => reject(Error('Unable to start the patcher.'))
+    worker.onmessage = ({ data }) => {
+      if (data.error) reject(Error(data.error))
+      else if (data.bytes) resolve(data.bytes)
+      else report(data.label)
+    }
+    worker.postMessage(file)
+  }).finally(() => worker.terminate())
+}
+
+export async function autoAkaneia(file, report) {
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(globalThis.location?.hostname)
+  if (!report && !loopback) return file
   if (!globalThis.crypto?.subtle || file.size !== 1459978240) return file
   const header = new DataView(await file.slice(0, 0x440).arrayBuffer())
-  if (header.getUint32(0x424) !== 4550144 || header.getUint32(0x428) !== 29993) return file
+  if (
+    new TextDecoder().decode(new Uint8Array(header.buffer, 0, 6)) !== 'GALE01' ||
+    header.getUint8(7) !== 2 ||
+    header.getUint32(28) !== 0xc2339f3d ||
+    header.getUint32(0x424) !== 4550144 ||
+    header.getUint32(0x428) !== 29993
+  )
+    return file
   const at = header.getUint32(0x424)
   const table = new DataView(await file.slice(at, at + header.getUint32(0x428)).arrayBuffer())
   if ((await checksum(table)) !== retailTableSHA256) return file
   try {
-    const response = await fetch('/local-akaneia', {
-      mode: 'same-origin',
-      cache: 'no-store',
-      credentials: 'omit',
-      redirect: 'error',
-      headers: { 'X-Arena-Local': '1' },
-      signal: AbortSignal.timeout(8000),
-    })
-    if (response.status !== 200 || Number(response.headers.get('Content-Length')) !== overlayLength)
-      return file
-    const bytes = await response.arrayBuffer()
-    if (bytes.byteLength !== overlayLength || (await checksum(bytes)) !== overlaySHA256) return file
+    const bytes = report ? await inBrowser(file, report) : await fromLauncher()
+    if (bytes?.byteLength !== overlayLength || (await checksum(bytes)) !== overlaySHA256) return file
     return overlay(file, header, table, bytes)
-  } catch {
+  } catch (error) {
+    if (report) console.warn('Using retail fighters.', error.message)
     return file
   }
 }

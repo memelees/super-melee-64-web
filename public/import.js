@@ -186,9 +186,37 @@ export async function localFiles(action, value) {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction('files', action === 'get' ? 'readonly' : 'readwrite')
       const store = tx.objectStore('files')
-      const op = action === 'put' ? store.put(value, 'local') : store[action]('local')
-      tx.oncomplete = () => resolve(op.result)
-      tx.onabort = () => reject(tx.error)
+      // A complete roster exceeds Chrome's per-value limit. Keep all writes
+      // atomic but store the individual archives as separate, small values.
+      let result
+      tx.oncomplete = () => resolve(result)
+      tx.onabort = () => reject(tx.error || Error('Game data was not saved.'))
+      if (action === 'get') {
+        const index = store.get('local')
+        index.onsuccess = () => {
+          result = index.result
+          if (!result || result.cache) return // includes earlier one-record saves
+          const cache = new Map()
+          for (const name of result.names) {
+            const record = store.get(name)
+            record.onsuccess = () => {
+              if (!record.result) return tx.abort()
+              cache.set(name, record.result)
+            }
+          }
+          result = { rom: result.rom, cache }
+        }
+      } else if (action === 'delete') store.clear()
+      else if (action === 'put') {
+        try {
+          store.clear()
+          store.put({ rom: value.rom, names: [...value.cache.keys()] }, 'local')
+          for (const [name, bytes] of value.cache) store.put(bytes, name)
+        } catch (error) {
+          tx.abort()
+          reject(error)
+        }
+      } else reject(Error('Unknown cache operation.'))
     })
   } finally {
     db.close()

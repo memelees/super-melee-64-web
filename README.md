@@ -2,7 +2,7 @@
 
 **[Play on GitHub Pages](https://memelees.github.io/super-melee-64-web/)**
 
-Drop in your own US Super Mario 64 cartridge image and a US Melee Rev 2 or Akaneia 1.0.1 disc image. Pick a fighter, choose a costume, set a three- or four-character tag and press **Ready to fight**. The default is free roam on Castle Grounds. Every person in the same area, mode and room sees the same fight. Up to 32 fighters share an area. CPUs fill open places and make way as people join.
+Drop in your own **US Super Mario 64 ROM** and **clean US Melee Rev 2 ISO**. On GitHub Pages, the browser automatically adds the Akaneia fighters and costumes. Pick a fighter, choose a costume, set a three- or four-character tag and press **Ready to fight**. The default is free roam on Castle Grounds. Every person in the same area, mode and room sees the same fight. Up to 32 fighters share an area. CPUs fill open places and make way as people join.
 
 This is a playable browser prototype. It imports four environments and the fighter models from the files you provide. It has its own movement, combat and two summit objectives. The original game's remaining courses, story missions, enemies, bosses, moving mechanisms, saves and full Melee move sets still need a native engine port. [Research and porting notes](RESEARCH.md) describe that work.
 
@@ -14,7 +14,13 @@ One browser simulates the fight in a Web Worker. The other browsers join through
 
 There are 32 fighter slots per world, including computer opponents. The host's upload speed, browser performance, NAT and network policies limit real WebRTC attendance. The 32-client load tests below used the separate Node server. Host migration tries to retain the last snapshot. Room codes are shareable and the host is trusted. Use a dedicated host for more predictable larger groups.
 
-The public page cannot read private files already installed on a Mac. Choose the Akaneia 1.0.1 ISO directly for the expanded roster on Pages. The automatic overlay below is exclusive to the Mac launcher.
+### Automatic Akaneia roster
+
+Choose a US Mario cartridge image (Z64, V64 or N64) and a clean US Melee 1.02 disc (ISO or GCM). The browser downloads about 25 MB of patch instructions from this site and applies them in a background worker. Look for **Akaneia 1.0.1 · 31 fighters**. The seven additions are Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. You can also choose an already patched Akaneia 1.0.1 ISO to skip the download.
+
+The importer adds the menus, fighter files and costumes needed by the browser game in memory. Your files stay on your device and the ISO is unchanged. You can select **Remember files here** to reopen the roster without reapplying the patch. If you saved the earlier 24-fighter roster, choose **Clear files** and select both games once to upgrade. If the patch is unavailable or fails verification, the standard 24 fighters remain playable.
+
+This adds roster support only. The browser still uses the prototype’s own movement, combat and AI. For a full patched console disc and the mod’s other features, see [Team Akaneia’s official release](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1).
 
 ## Local Mac launcher
 
@@ -25,7 +31,7 @@ The public page cannot read private files already installed on a Mac. Choose the
 
 **Akaneia on a Mac.** The local launcher looks for the existing build at `~/Projects/melee3d/build/akaneia/Akaneia-1.0.1.iso`. With a matching retail disc, the page overlays the verified character menus, stock icons and additional character and costume archives from that build in memory. Both original images stay unchanged. The picker shows **31 fighters** including Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. If the local build is unavailable or incompatible, a retail import gives **24 fighters**. To change the path set `AKANEIA_ISO` to the absolute path before launching. A direct Akaneia import works without the helper.
 
-On Wi-Fi and hosted sites, each player who wants the extra fighters should choose their own Akaneia ISO for the Melee slot. The page does not download or build an Akaneia patch. If an opponent uses an extra character unavailable on your disc, your display uses a substitute model. Both players still receive the same fighter stats. Popo fights solo. Some equipment moves and cloth animations use approximations.
+On the optional Node server over Wi-Fi, choose your own Akaneia ISO for the extra fighters. Automatic patch downloads are enabled on the Pages build. If an opponent uses an extra character unavailable on your disc, your display uses a substitute model. Both players still receive the same fighter stats. Popo fights solo. Some equipment moves and cloth animations use approximations.
 
 ## Your first outing
 
@@ -86,7 +92,11 @@ Treat the default browser host as trusted. A modified host can falsify outcomes.
 
 ## Build a static site
 
-Run `npm ci --ignore-scripts` and `npm run build`. Serve `dist/` over HTTP or HTTPS. The output uses relative URLs, including invite links, worker scripts and the locally bundled Three.js and PeerJS libraries. The [Pages workflow](.github/workflows/pages.yml) tests the code and publishes that allowlisted directory on pushes to main. Keep all game images and extracted data outside the repository.
+Run `npm ci --ignore-scripts` and `npm run build` with curl, 7z and xdelta3 on your PATH. Serve `dist/` over HTTPS or localhost. For a code-only build without a roster patch or build tools, use `npm run build:base`.
+
+The Pages build downloads [Team Akaneia’s 1.0.1 builder](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1) or uses an existing builder archive specified by `AKANEIA_BUILDER`. It verifies the archive and delta, removes secondary compression and keeps 11 independent VCDIFF windows. No game image is used in the build. The 25,230,809-byte delta is verified against a pinned SHA-256 digest and served separately from the source. The browser verifies the delta, each reconstructed window and the final 110-file roster. The patch remains third-party material. See [notices](NOTICES.md).
+
+The output uses relative URLs, including invite links, worker scripts and the locally bundled Three.js and PeerJS libraries. The [Pages workflow](.github/workflows/pages.yml) tests the code and publishes that allowlisted directory on pushes to main. Keep all game images and extracted data outside the repository.
 
 ## Reproduce the checks
 
@@ -99,11 +109,15 @@ export MELEE_ISO="/path/to/your/US-Rev2.iso"
 # Optional local overlay for the two-profile test
 export AKANEIA_ISO="/path/to/your/Akaneia-1.0.1.iso"
 npm test
+# Test the static roster patch with your local retail ISO
+npm run build
+TEST_PATCH=1 npm test
+npm run test:patch
 npm run test:world
 npm run test:explore
 npm run test:browser
 ```
 
-The two browser checks require installed Chrome. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
+The browser checks require installed Chrome. The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
 
 See [notices and credits](NOTICES.md). Game files, patches, extracted assets and screenshots are excluded from the source archive.

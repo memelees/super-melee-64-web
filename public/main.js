@@ -3,6 +3,7 @@ import { loadDamage } from './damage.js'
 import { shortTag } from './protocol.js'
 import { PagesSocket } from './pages.js'
 const pages = document.documentElement.dataset.host === 'pages'
+const patchEnabled = pages && document.documentElement.hasAttribute('data-akaneia')
 import * as THREE from 'three'
 import { SUMMITS, MAPS, DT, stepPlayer, PROFILES } from './sim.js'
 import { extraRoster, roster, loadFighter } from './fighter.js'
@@ -14,6 +15,11 @@ import { nearDoor } from './doors.js'
 import { autoAkaneia } from './akaneia.js'
 import { orbit, resetOrbit, cameraInput, controls, release, sound, soundtrack } from './controls.js'
 const $ = (id) => document.getElementById(id)
+if (patchEnabled) {
+  $('disc').querySelector('small').textContent = 'US Rev 2 · ISO or GCM'
+  $('setup').querySelector('p').textContent =
+    'Drop both games here. Akaneia adds seven fighters automatically with a 25 MB download.'
+}
 const params = new URLSearchParams(location.search)
 const message = (el, msg) => {
   if (el.hidden === !!msg) el.hidden = !msg
@@ -163,12 +169,19 @@ function cycleCostume(step) {
   pick(selected, (costume + step + count) % count)
   sound('choose')
 }
-async function prepare() {
+async function prepare(saved = false) {
   progress(true, 'Loading fighters…')
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const { read } = disc
   const css = await read('MnSlChr.usd')
   expanded = css.length === 2312578 && !!(await read('PlWfNr.dat').catch(() => null))
+  if (patchEnabled && !expanded)
+    message(
+      $('patchWarning'),
+      saved
+        ? 'Saved Melee roster. Clear files and choose both games again to add Akaneia.'
+        : 'Akaneia couldn’t load. You can play Melee now or clear files and retry with a clean US Rev 2 disc.',
+    )
   menuArt = css
   damage = await loadDamage(read, $('player'))
   fighters = expanded ? [...roster, ...extraRoster] : roster
@@ -244,7 +257,9 @@ async function choose(files) {
         rom = await readCartridge(file)
         slot('cartridge', file)
       } else {
-        disc = await readDisc(pages ? file : await autoAkaneia(file))
+        const report = (label) => progress(true, label)
+        const input = patchEnabled ? await autoAkaneia(file, report) : pages ? file : await autoAkaneia(file)
+        disc = await readDisc(input)
         slot('disc', file)
       }
     } catch (e) {
@@ -329,7 +344,7 @@ async function restore() {
         return saved.cache.get(name)
       },
     }
-    await prepare()
+    await prepare(true)
     $('remember').checked = true
   } catch (e) {
     if (rom) {
@@ -584,8 +599,7 @@ function snapshot(data) {
   }
   if (old?.phase !== data.phase)
     sound(data.phase === 'result' ? 'result' : data.phase === 'live' ? 'go' : 'tick')
-  else if (data.phase === 'countdown' && Math.ceil(old.remaining) !== Math.ceil(data.remaining))
-    sound('tick')
+  else if (data.phase === 'countdown' && Math.ceil(old.remaining) !== Math.ceil(data.remaining)) sound('tick')
   hud(data, mine)
 }
 function connect() {

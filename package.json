@@ -10,7 +10,9 @@
     "test:browser": "node tools/browsers.mjs",
     "test:world": "node tools/world-room.mjs",
     "test:explore": "node tools/world-browsers.mjs",
-    "build": "node tools/pages.mjs"
+    "test:patch": "node tools/patch-browser.mjs",
+    "build": "node tools/pages.mjs --akaneia",
+    "build:base": "node tools/pages.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -1482,6 +1482,12 @@ body.ready #sky:before {
   text-align: left;
   color: #b7c4db;
 }
+#selection #patchWarning {
+  margin: 8px 0;
+  font-size: 13px;
+  text-align: left;
+  color: #ffda75;
+}
 #selection #joinError {
   color: #ffb0ae;
 }
