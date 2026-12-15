@@ -4,7 +4,7 @@ The browser runs two WebAssembly modules. CoopDX is the world host. A headless M
 
 ## Build
 
-Use macOS with LLVM 22, Git, Python 3.12 and the Emscripten 3.1.64 SDK activated. From the [browser project](https://github.com/memelees/super-melee-64-web), run the following commands. Set `ADVENTURE_BUILD` to the compiled CoopDX directory as described in the main README.
+Use LLVM 22, Git, Python 3.12 and the Emscripten 3.1.64 SDK activated. The [Pages workflow](../.github/workflows/pages.yml) installs the LLVM and Clang development libraries on Ubuntu 24.04 and sets `LLVM_ROOT=/usr/lib/llvm-22`. On macOS, run the following commands from the [browser project](https://github.com/memelees/super-melee-64-web). Set `ADVENTURE_BUILD` to the compiled CoopDX directory as described in the main README.
 
 ```sh
 brew install llvm@22

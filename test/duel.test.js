@@ -401,3 +401,20 @@ test('a skipped first laser sweep is recovered once and cannot hit after a succe
     assert.equal(b.m.percent, dropped ? 3 : 0)
   }
 })
+
+test('the acknowledgement window counts ticks even if a laser uses several sweeps per tick', () => {
+  const { a, b, step } = game()
+  step()
+  const shot = { ...hit(52, 3, 1), growth: 0, base: 0 }
+  a.duel.tick(a.m, [shot])
+  b.receive(packet(a), 5, 1, 0, 0, 0, 0)
+  b.duel.tick(b.m)
+  const receipt = packet(b)
+  // The first valid contact is still within the 18-tick round trip.
+  for (let i = 0; i < 12; i++) {
+    a.duel.tick(a.m, [0, 20, 40].map((az) => ({ ...shot, az: 800 + az, bz: 940 + az })))
+  }
+  a.receive(receipt, 0, 3, 5, 0, 0, 90)
+  a.duel.tick(a.m)
+  assert.deepEqual(a.m.consumed, [52])
+})

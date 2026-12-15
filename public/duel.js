@@ -665,7 +665,7 @@ export function makeDuel(factories, cache) {
       // A reply has to match a contact we actually sent near this peer.
       // Keep a short path for fast projectiles during the round trip.
       const area = { ax: a.x, ay: a.y, az: a.z, bx: a.x, by: a.y + 160, bz: a.z, radius: 270 }
-      if (!entry.path.some((c) => intersects(c, area))) continue
+      if (!entry.path.some((c) => clock - c.tick <= 18 && intersects(c.hit, area))) continue
       entry.used = true
       if (r.kind === HIT) m.connected = h.source
       if (shot) m.consumed.push(h.source)
@@ -801,8 +801,10 @@ export function makeDuel(factories, cache) {
       for (const h of hits) {
         const old = sent.get(h.source)
         const path = old?.path || []
-        if (path.length >= 18) path.shift()
-        path.push(h)
+        // A laser emits several sweeps per tick. Keep the same 18 ticks
+        // for every attack so a delayed receipt can match its first sweep.
+        while (path.length && clock - path[0].tick > 18) path.shift()
+        path.push({ tick: clock, hit: h })
         sent.set(h.source, {
           h,
           tick: clock,
