@@ -103,7 +103,9 @@ async function enter(url, host, id, costume) {
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('console', (m) => {
     if (
-      /Native fighter unavailable|Native Melee could not load|Native combat stopped|Using browser fighter controls/.test(m.text())
+      /Native fighter unavailable|Native Melee could not load|Native combat stopped|Using browser fighter controls/.test(
+        m.text(),
+      )
     )
       errors.push(m.text())
   })
@@ -253,18 +255,8 @@ try {
     [POSE.idle, beforeShot],
   )
   console.log('Fox caught, pummeled, threw and shot the other player. Both clients registered the damage.')
-  const start = await host.evaluate(() => window.__sm64Pose(1).x)
-  await guest.keyboard.down('d')
-  await guest.waitForFunction(
-    (poses) => poses.includes(window.probe.players[0]?.pose) && Math.abs(window.__sm64Pose(0)?.vx) > 5,
-    [POSE.walk, POSE.dash, POSE.run],
-  )
-  await guest.waitForFunction(
-    (tick) => window.probe.tick >= tick + 7,
-    await guest.evaluate(() => window.probe.tick),
-  )
-  await guest.keyboard.up('d')
-  await host.waitForFunction((start) => Math.abs(window.__sm64Pose(1)?.x - start) > 50, start)
+  // A dash can take the guest outside the host camera. Check both
+  // rendered costumes and both transformations while still in view.
   await guest.keyboard.press('F6')
   await guest.locator('#selection').waitFor()
   await pick(guest, 'Pk', 2)
@@ -297,6 +289,26 @@ try {
     }
     console.log('Both clients saw one transformation per held down special, in both directions.')
   }
+  const start = await host.evaluate(() => window.__sm64Pose(1).x)
+  await Promise.all(
+    [host, guest].map((p) =>
+      p.waitForFunction(
+        (idle) => window.__sm64Pose(0)?.pose === idle && window.__sm64Pose(1)?.pose === idle,
+        POSE.idle,
+      ),
+    ),
+  )
+  await guest.keyboard.down('d')
+  await guest.waitForFunction(
+    (poses) => poses.includes(window.probe.players[0]?.pose) && Math.abs(window.__sm64Pose(0)?.vx) > 5,
+    [POSE.walk, POSE.dash, POSE.run],
+  )
+  await guest.waitForFunction(
+    (tick) => window.probe.tick >= tick + 7,
+    await guest.evaluate(() => window.probe.tick),
+  )
+  await guest.keyboard.up('d')
+  await host.waitForFunction((start) => Math.abs(window.__sm64Pose(1)?.x - start) > 50, start)
   await quit(guest)
   await quit(host)
   assert.deepEqual(errors, [])

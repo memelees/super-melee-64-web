@@ -112,3 +112,29 @@ for token in ('#include "melee_remote_shield.inc"',
         raise RuntimeError(f"Unexpected desktop actor source: {token}")
     source = source.replace(token, "")
 (smb / "web_remote.inc").write_text(source)
+
+# Map the Akaneia release callback to the desktop capture protocol.
+file = pc / "m3d_akaneia.c"
+source = file.read_text()
+anchor = 'static uint32_t object_handle(HSD_GObj* object)\n{'
+assert source.count(anchor) == 1
+source = source.replace(anchor, '''#include <melee/ft/kinds/ftCommon/ftCo_Fall.h>
+/* Super Melee 64 ends a capture when the fighter links clear. The owner
+ * resumes in Fall. Skip the detached proxy's star accessory and its local
+ * flight, leaving damage and action timing to Dedede's original script. */
+static void web_star_spit(HSD_GObj* victim, HSD_GObj* catcher)
+{
+    if (!victim || !catcher || victim == catcher ||
+        ((Fighter*)catcher->user_data)->kind != 38)
+        m3d_vm_fail("Invalid star spit participants");
+    ftCo_Fall_Enter(victim);
+}
+''' + anchor)
+anchor = '        const char* names[2]={"SpecialS_BreakDetach"'
+assert source.count(anchor) == 1
+file.write_text(source.replace(anchor, '''        uint32_t spit=m3d_vm_symbol(5,"AS_EnterStarSpitState");
+        if (!spit) m3d_vm_fail("Missing Dedede star spit state");
+        const struct M3dNativeCall spit_hook={spit,(void(*)(void))web_star_spit,M3D_VOID,2,
+            {M3D_OBJECT,M3D_OBJECT},{-1,-1},{1,1}};
+        m3d_native_register(&spit_hook);
+''' + anchor))
