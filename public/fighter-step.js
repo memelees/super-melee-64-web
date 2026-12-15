@@ -2,6 +2,7 @@
 // One Melee unit is 10 course units. Speeds use course units per world tick.
 // The rotating XZ axis follows Smash Royale's m3d_move and combat rules.
 import { nativeBattle } from './native-battle.js'
+import { WATER } from './environment.js'
 import { candidate, influence } from './aim.js'
 import { POSE as P } from './moves.js'
 import { specialTick, advanceShots } from './specials.js'
@@ -530,7 +531,12 @@ export function controller(id, factory, data, play = () => {}, battle, costume =
     const room = [level, area, view[27]].join('/')
     const changed =
       space !== room || lives !== stock || (lastTick != null && (timer < lastTick || timer - lastTick > 60))
-    const active = !!free
+    // Special terrain stays with CoopDX on a browser-only fighter.
+    const traversal = !!(native && battle?._battleEnvironment)
+    const active = !!free && (free !== 2 || traversal)
+    // A frozen tick skips the fighter engine. Keep its course collision
+    // mode so hitlag in the water cannot start a regular SM64 swim stroke.
+    if (active && traversal && (m.hitlag || m.locked || m.stun)) view[39] = 1
     const grounded = !!floor
     if (changed || !active || !m.active) {
       native?.restart(active && m.swappedIn)
@@ -625,7 +631,16 @@ export function controller(id, factory, data, play = () => {}, battle, costume =
       yaw: intended,
       mod: buttons.up ? 1 : buttons.down ? -1 : 0,
     }
-    if (active && !grounded && buttons.pound && !last.pound && !m.locked && !m.stun && !m.hitlag) {
+    if (
+      active &&
+      !(view[31] & WATER) &&
+      !grounded &&
+      buttons.pound &&
+      !last.pound &&
+      !m.locked &&
+      !m.stun &&
+      !m.hitlag
+    ) {
       m.active = false
       view[19] = 2
       last = { ...buttons }
@@ -655,8 +670,8 @@ export function controller(id, factory, data, play = () => {}, battle, costume =
       }
       return contact > 0
     }
-    // Hitlag freezes the native clock. Peer-controlled grabs and hitstun
-    // temporarily return authority to the existing duel simulation.
+    // Only the compatibility duel sets these JS timers. Native groups
+    // keep advancing both Melee ticks during hitlag, grabs and hitstun.
     if (native && (m.locked || m.stun)) {
       native.restart()
       m.animation = undefined
@@ -716,7 +731,7 @@ export function controller(id, factory, data, play = () => {}, battle, costume =
     view[20] = +(m.invincible || m.shield > 0)
     view[21] = +(m.pound || m.downAir)
     view[22] = +m.launched
-    if (m.locked && m.pose === P.held) {
+    if (m.nativeHeld || (m.locked && m.pose === P.held)) {
       view[0] = m.x
       view[1] = m.y
       view[2] = m.z

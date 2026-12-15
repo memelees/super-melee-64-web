@@ -23,6 +23,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <unistd.h>
+#include "smb/bridge_protocol.h"
+extern int smb_native_remote_controlled(Fighter *);
 #include <string.h>
 
 extern void web_os_tick(void);
@@ -139,7 +142,7 @@ int battleInit(int character, int costume) {
         return 0;
     who = character;
     outfit = costume;
-    if (who >= 34) {
+    if (who >= 34 || access("/aka/MxDt.dat", F_OK) == 0) {
         setenv("MELEE3D_NATIVE_AKANEIA", "1", 1);
         setenv("MELEE3D_AKANEIA_FILES", "/aka", 1);
     }
@@ -275,6 +278,10 @@ static void shift(HSD_GObj *obj, Vec3 d) {
         fp->cur_pos;
     HSD_JObjSetTranslate(obj->hsd_obj, &fp->cur_pos);
 }
+#include "environment.inc.c"
+#include "proxies.inc.c"
+#include "netplay.inc.c"
+
 // Recenter the supporting plane in Melee coordinates. Move contacts and
 // items by exactly the same delta so this never creates a long attack sweep.
 // The actual SM64 floor and walls resolve after the two simulation ticks.
@@ -290,6 +297,11 @@ static void alignCourse(float *a, HSD_GObj *obj) {
         return;
     Vec3 d = {recenter ? -pos.x : 0, rise, recenter ? -pos.z : 0};
     shift(obj, d);
+    for (unsigned i=4; i<19; i++) if(remote_active[i])
+        for(unsigned j=0; j<2; j++) {
+            HSD_GObj *other = Player_GetEntityAtIndex(i,j);
+            if (other && !((Fighter*)other->user_data)->is_sleeping) shift(other,d);
+        }
     HSD_GObj *partner = Player_GetEntityAtIndex(0, 1);
     if (partner != obj)
         shift(partner, d);
@@ -322,7 +334,7 @@ void battleStep(float *a) {
     Fighter *fp = obj->user_data;
     cam = a[14];
     m3d_CameraSetYaw(cam);
-    unsigned b = a[3];
+    unsigned b = environmentInput(a, (unsigned)a[3]);
     memset(&pad, 0, sizeof(pad));
     pad.button = b;
     pad.last_button = last;
@@ -335,6 +347,7 @@ void battleStep(float *a) {
     pad.stickX = a[4] * 80;
     pad.stickY = a[5] * 80;
     if (a[0]) {
+        smb_embed_grab_cancel_all();
         m3d_ExitLocal(fp);
         fp->input_disabled = false;
         fp->is_sleeping = false;
@@ -365,15 +378,19 @@ void battleStep(float *a) {
         fp->self_vel.y = a[9] ? -.1f : a[11];
         m3d_SetLane(fp, a[6], a[7]);
     }
-    if (!a[0])
+    if (!a[0] && !smb_native_grab_remote_controlled(fp))
         alignCourse(a, obj);
     Vec3 start = fp->cur_pos;
     fp->dmg.x1830_percent = a[12];
+    environmentBefore(a, fp);
+    smb_native_grab_before_tick();
     advance();
+    smb_native_grab_after_tick();
     obj = Player_GetEntity(0);
     if (!obj)
         return;
     fp = obj->user_data;
+    if (!smb_native_remote_controlled(fp)) smb_native_constrain(fp, &start);
     float lx = 1, lz = 0;
     m3d_GetLane(fp, &lx, &lz);
     a[16] = 1;
@@ -390,6 +407,9 @@ void battleStep(float *a) {
     a[28] = fp->dmg.x1830_percent;
     a[31] = lz * fp->facing_dir;
     combat(a, start, fp);
+    environmentAfter();
+    if (smb_native_grab_remote_controlled(fp)) a[15] += 8;
+    if (fp->victim_gobj) a[15] += 16;
 }
 
 GXRenderModeObj GXNtsc480Int;

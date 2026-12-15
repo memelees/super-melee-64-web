@@ -20,3 +20,4 @@ void web_battle_run(void (*on_frame)(void)) {
 
 import runpy
 runpy.run_path(str(Path(__file__).with_name('world.py')))
+runpy.run_path(str(Path(__file__).with_name('contacts.py')))

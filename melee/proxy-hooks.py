@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Apply Super Melee 64's remote-player hooks to the pinned fighter sources."""
+from pathlib import Path
+import re
+
+root = Path("local/src")
+ft = root / "melee/ft"
+pc = root / "pc"
+smb = pc / "smb"
+
+
+def once(text, old, replacement):
+    if text.count(old) != 1:
+        raise RuntimeError(f"Unexpected native proxy hook: {old!r}")
+    return text.replace(old, replacement)
+
+
+def patch(file, includes, changes):
+    source = file.read_text()
+    for old, new in changes:
+        source = once(source, old, new)
+    file.write_text('#include <melee/ft/types.h>\n' + includes + '\n' + source)
+
+
+# A remote character is an actual Fighter. Skip its gameplay callbacks until
+# the catcher temporarily takes ownership to run a pair of native grab states.
+remote = "extern int smb_native_remote_controlled(Fighter*);"
+changes = []
+for proc in ("GrabColl", "AttackColl", "Cpu", "Camera", "Hitlag", "Input", "CollResolve", "Update", "Map", "Anim"):
+    start = f"void Fighter_proc{proc}(Fighter_GObj* gobj)\n{{"
+    action = "smb_native_remote_anim(gobj); " if proc == "Anim" else ""
+    changes.append((start, start + "\n    if (smb_native_remote_controlled(GET_FIGHTER(gobj))) { " + action + "return; }"))
+patch(ft / "fighter.c", remote + "\nextern void smb_native_remote_anim(HSD_GObj*);", changes)
+start = "bool ftLib_IsSamePlayer(HSD_GObj* gobj0, HSD_GObj* gobj1)\n{"
+patch(ft / "ftlib.c", remote, [(start, start + """
+    if ((gobj0 && smb_native_remote_controlled(GET_FIGHTER(gobj0))) ||
+        (gobj1 && smb_native_remote_controlled(GET_FIGHTER(gobj1)))) return true;""")])
+
+# Body collisions stay owner-resolved. The closest-opponent searches used
+# by native specials and guided items must still see other player slots.
+file = ft / "ftlib.c"
+source = file.read_text()
+predicate = "ftLib_IsSamePlayer(gobj, cur)"
+if source.count(predicate) != 4:
+    raise RuntimeError("Unexpected native opponent queries")
+source = source.replace(predicate, "(fp && fp->player_idx == GET_FIGHTER(cur)->player_idx)")
+file.write_text(source)
+
+# A player can enter the room after the match-start roster preload. Follow
+# the desktop adapter's lazy load for the newly swallowed fighter's ability.
+file = ft / "kinds/ftKirby/ftkirby.c"
+boundary = "    if (fp->u.kb.hat.kind != kind) {"
+file.write_text(once(file.read_text(), boundary, """    if (kind < 0 || kind >= Ft_Kind_Akaneia0 ||
+        !ftKb_Init_803CA9D0[kind].filename) {
+        kind = Ft_Kind_Kirby;
+    } else if (kind != Ft_Kind_Kirby) {
+        ftKb_SpecialN_800EED50(kind, fp->costume_id);
+    }
+""" + boundary))
+
+# Seeking the pose of a captured player must not spawn duplicate projectiles,
+# trigger callbacks, or apply damage. Keep native script timing and visual ops.
+present = "extern int smb_native_presentation_only(Fighter*);"
+patch(ft / "ftanim.c", present, [
+    ("    ftCo_800DB500(gobj);", "    if (!smb_native_presentation_only(fp)) ftCo_800DB500(gobj);"),
+])
+changes = []
+for cmd, actor, table in (("ftCommand", "fighter_gobj", "ftAction_803C06E8"), ("cmd", "gobj", "ftAction_803C07AC")):
+    condition = f"if (Command_Execute({cmd}, eventCode) == false) {{"
+    changes.append((condition, f"if (eventCode == 9 && smb_native_presentation_only(fp)) {{ {cmd}->x8.u++; }} else " + condition))
+    call = f"{table}[eventCode]({actor}, {cmd});"
+    changes.append((call, f"""if (eventCode >= ARRAY_SIZE({table})) {{ {cmd}->x8.u = NULL; }}
+                else if (smb_native_presentation_only(fp) && !smb_native_presentation_command(eventCode))
+                    {cmd}->x8.u += ftAction_803C0870[eventCode];
+                else {call}"""))
+condition = "if (!Command_Execute(cmd, id)) {"
+changes.append((condition, "if (id == 9 && smb_native_presentation_only(fp)) { cmd->x8.u++; } else " + condition))
+patch(ft / "ftaction.c", present + "\nextern int smb_native_presentation_command(unsigned);", changes)
+
+# Check native state indices against the actual compiled tables, including
+# the optional runtime-registered moves of the seven additional characters.
+file = ft / "ftdata.c"
+source = file.read_text()
+table = re.search(r"MotionState\* ftData_CharacterStateTables\[Ft_Kind_Max\] = \{(.*?)\};", source, re.S)[1]
+counts = [x.strip() for x in table.split(",") if x.strip()]
+bounds = ", ".join("0" if x == "NULL" else f"sizeof({x}) / sizeof(MotionState)" for x in counts)
+file.write_text(source + """
+extern unsigned smb_native_added_motion_count(unsigned);
+unsigned smb_native_motion_count(unsigned kind) {
+    static const unsigned lengths[] = {""" + bounds + """};
+    if (kind >= 33 && kind < 40) return 341 + smb_native_added_motion_count(kind);
+    return kind < ARRAY_SIZE(lengths) ? 341 + lengths[kind] : 0;
+}
+""")
+file = pc / "m3d_akaneia.c"
+file.write_text(file.read_text() + """
+unsigned smb_native_added_motion_count(unsigned kind) {
+    return kind >= 33 && kind < 40 ? move_counts[kind - 33] : 0;
+}
+""")
+
+# Keep the desktop actor creation, release, targeting and hurt-state logic.
+# The browser already renders remote shields, HUD, items, animation and audio.
+source = (smb / "melee_remote.inc").read_text()
+for token in ('#include "melee_remote_shield.inc"',
+              'static void smb_native_remote_articles(unsigned,const SmbItem*,unsigned);',
+              'smb_native_remote_articles(seat,NULL,0);',
+              'smb_native_clear_npc_items(seat);ifStatus_802F6788(seat);',
+              'smb_native_expect_costume(seat,Player_GetCostumeId(seat));',
+              'ifStatus_802F6508(seat);', 'lbAudioAx_8002785C();'):
+    if token not in source:
+        raise RuntimeError(f"Unexpected desktop actor source: {token}")
+    source = source.replace(token, "")
+(smb / "web_remote.inc").write_text(source)

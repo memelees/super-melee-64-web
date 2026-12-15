@@ -3,18 +3,29 @@
 #include <emscripten.h>
 #include "enemies.inc.h"
 extern s32 lava_boost_on_wall(struct MarioState *);
+extern s32 update_sliding(struct MarioState *, f32);
+extern u32 perform_water_full_step(struct MarioState *, Vec3f);
+extern void apply_water_current(struct MarioState *, Vec3f);
+
+// Match the local fighter's traversal flags. These never enter a room packet.
+enum { AD_SLIDE = 32, AD_WATER = 512, AD_SHELL = 1024, AD_WING = 2048, AD_METAL = 4096 };
 
 static struct {
     float x, y, z, yaw, intended, stick, grounded, vx, vy, vz;
     float playable, level, area, coins, lives, health, wallX, wallZ, tick;
     float control, defense, pound, jump, relocate, vanish, nativeHurt, floorY, act;
     float cameraYaw, stickX, stickY;
+    float flags, water, lava, launch, travelX, travelY, travelZ, headroom, traversal, fly, waterDamage;
 } fighterStep;
 static float adventureIncoming;
 static int adventureWall;
 static int adventurePound;
 static bool adventureControl;
 static u32 adventureAction;
+static bool adventureWet, adventureSliding, adventureNative;
+static int adventureBurn, adventureLavaWall;
+static float adventureWallX, adventureWallZ;
+static float adventureAirDamage;
 
 EMSCRIPTEN_KEEPALIVE
 float adventure_floor(float x, float y, float z) {
@@ -68,11 +79,16 @@ const float *adventure_enemy(float yaw) {
     return best;
 }
 
-static int adventure_free(struct MarioState *m) {
-    if (!m->floor || m->health < 0x100 || m->freeze || m->heldObj || m->riddenObj ||
+// 1 allows normal fighter control. 2 needs the optional native terrain
+// callbacks. With no callback the course keeps its original action.
+static int adventure_free(struct MarioState *m, int flags, int launch) {
+    if (!m->floor || m->health < 0x100 || m->freeze || m->heldObj ||
         m->heldByObj || m->squishTimer || sCurrPlayMode != PLAY_MODE_NORMAL ||
-        (m->input & (INPUT_FIRST_PERSON | INPUT_SQUISHED)) || m->pos[1] < m->waterLevel - 90 ||
-        m->quicksandDepth > 1 || (m->flags & MARIO_WING_CAP) || gWarpTransition.isActive) return 0;
+        (m->input & (INPUT_FIRST_PERSON | INPUT_SQUISHED)) ||
+        m->quicksandDepth > 1 || gWarpTransition.isActive) return 0;
+    if (flags & (AD_WING | AD_SHELL)) return 2;
+    if (m->riddenObj) return 0;
+    if (launch) return 2;
     switch (m->action) {
         case ACT_IDLE: case ACT_WALKING: case ACT_BRAKING: case ACT_BRAKING_STOP:
         case ACT_FINISH_TURNING_AROUND: case ACT_TURNING_AROUND:
@@ -84,14 +100,21 @@ static int adventure_free(struct MarioState *m) {
         case ACT_SIDE_FLIP: case ACT_WALL_KICK_AIR:
             break;
         case ACT_GROUND_POUND_LAND: if (!adventurePound) return 0; break;
+        case ACT_WATER_IDLE: case ACT_WATER_PLUNGE: case ACT_WATER_ACTION_END:
+        case ACT_BREASTSTROKE: case ACT_SWIMMING_END: case ACT_FLUTTER_KICK:
+        case ACT_METAL_WATER_STANDING: case ACT_METAL_WATER_WALKING:
+        case ACT_METAL_WATER_FALLING: case ACT_METAL_WATER_FALL_LAND:
+        case ACT_METAL_WATER_JUMP: case ACT_METAL_WATER_JUMP_LAND:
+            return 2;
         default: return 0;
     }
-    // Keep scripted slides, conveyors, wind and steep floors in the host.
+    // Wind and quicksand depend on the course's own action transitions.
     if (m->floor->type == SURFACE_HORIZONTAL_WIND || m->floor->type == SURFACE_VERTICAL_WIND ||
-        m->floor->type == SURFACE_BURNING || m->floor->type == SURFACE_INSTANT_QUICKSAND ||
-        (!(m->action & ACT_FLAG_AIR) && (m->floor->normal.y < .61f ||
-           ((m->input & INPUT_ABOVE_SLIDE) && mario_floor_is_slippery(m))))) return 0;
+        m->floor->type == SURFACE_INSTANT_QUICKSAND) return 0;
     if (adventure_contact(m) && (m->input & INPUT_B_PRESSED)) return 0;
+    if ((flags & AD_WATER) || m->floor->type == SURFACE_BURNING || (m->flags & MARIO_WING_CAP) ||
+        (!(m->action & ACT_FLAG_AIR) && (m->floor->normal.y < .61f ||
+           ((m->input & INPUT_ABOVE_SLIDE) && mario_floor_is_slippery(m))))) return 2;
     return 1;
 }
 
@@ -99,22 +122,67 @@ static void adventure_movement(struct MarioState *m) {
     if (m->playerIndex) return;
     adventureControl = false;
     if (m->heldObj && (m->input & INPUT_B_PRESSED)) adventure_throw(m);
-    int free = adventure_free(m);
+    int flags = (m->flags & MARIO_METAL_CAP) ? AD_METAL : 0;
+    if (m->action == ACT_FLYING) flags |= AD_WING;
+    else if (m->action & ACT_FLAG_RIDING_SHELL) flags |= AD_SHELL;
+    else if (m->waterLevel > -10000 && m->pos[1] < m->waterLevel + (adventureWet ? 20 : -70)) flags |= AD_WATER;
+    int launch = m->action == ACT_SHOT_FROM_CANNON ? 2 :
+        (m->action == ACT_THROWN_FORWARD || m->action == ACT_THROWN_BACKWARD);
+    int free = adventure_free(m, flags, launch);
+    if (!free || !(flags & AD_WATER)) adventureAirDamage = 0;
+    int grounded = (!(m->action & ACT_FLAG_AIR) && !launch);
+    if (flags & AD_WATER) grounded = m->pos[1] <= m->floorHeight + 1 && m->vel[1] <= 0;
+    int lava = 0;
+    if (adventureBurn) adventureBurn--;
+    if (free && !adventureBurn && !(flags & (AD_SHELL | AD_WING | AD_METAL))) {
+        if (adventureLavaWall) lava = 2;
+        else if (m->floor->type == SURFACE_BURNING && grounded && m->pos[1] < m->floorHeight + 10) lava = 1;
+    }
+    adventureLavaWall = 0;
+    if (!free) {
+        adventureWet = adventureSliding = false;
+        adventureWall = adventureBurn = 0;
+    }
     adventureAction = m->action;
     adventureIncoming = m->vel[1];
     fighterStep = (__typeof__(fighterStep)){
         m->pos[0], m->pos[1], m->pos[2], m->faceAngle[1] * (3.14159265f / 32768),
         m->intendedYaw * (3.14159265f / 32768), m->controller->stickMag / 64.f,
-        !(m->action & ACT_FLAG_AIR), m->vel[0], m->vel[1], m->vel[2],
+        grounded, m->vel[0], m->vel[1], m->vel[2],
         free, gCurrLevelNum, gCurrAreaIndex, m->numCoins, m->numLives, m->health,
-        adventureWall && m->wall ? m->wall->normal.x : 0,
-        adventureWall && m->wall ? m->wall->normal.z : 0, gGlobalTimer,
+        adventureWall ? adventureWallX : 0, adventureWall ? adventureWallZ : 0, gGlobalTimer,
         0,0,0,0,0, !!(m->flags & MARIO_VANISH_CAP), m->hurtCounter, m->floorHeight, gCurrActStarNum,
         (m->controller->stickMag ? (s16)(m->intendedYaw - atan2s(-m->controller->stickY,m->controller->stickX))
                                  : m->area->camera->yaw) * (3.14159265f / 32768),
-        m->controller->stickX / 64.f, m->controller->stickY / 64.f
+        m->controller->stickX / 64.f, m->controller->stickY / 64.f,
+        flags, m->waterLevel, lava, launch, 0, 0, 0,
+        m->ceil ? fmaxf(0, m->ceilHeight-m->pos[1]) : 0, 0, 0, 0
     };
-    adventureWall = 0;
+    if (adventureWall) adventureWall--;
+    if (launch) {
+        fighterStep.travelX = m->forwardVel * sins(m->faceAngle[1]);
+        fighterStep.travelY = m->vel[1];
+        fighterStep.travelZ = m->forwardVel * coss(m->faceAngle[1]);
+    }
+    // Use the host's slide steering and surface-dependent acceleration.
+    if (adventureNative && free && grounded && !launch && !(flags & (AD_SHELL | AD_WING | AD_WATER)) &&
+        (adventureSliding || mario_floor_is_slippery(m))) {
+        m->slideVelX = m->vel[0];
+        m->slideVelZ = m->vel[2];
+        m->forwardVel = hypotf(m->slideVelX, m->slideVelZ);
+        m->slideYaw = m->forwardVel > 1 ? atan2s(m->slideVelZ, m->slideVelX)
+            : atan2s(m->floor->normal.z, m->floor->normal.x);
+        adventureSliding = !update_sliding(m, 4.f);
+        if (adventureSliding) {
+            fighterStep.flags = flags | AD_SLIDE;
+            fighterStep.travelX = m->slideVelX;
+            fighterStep.travelZ = m->slideVelZ;
+            if (fabsf(m->forwardVel) > 10) {
+                play_sound(SOUND_MOVING_TERRAIN_SLIDE + m->terrainSoundAddend, m->marioObj->header.gfx.cameraToObject);
+                m->particleFlags |= PARTICLE_DUST;
+            }
+        }
+    } else adventureSliding = false;
     if (adventurePound) adventurePound--;
     EM_ASM({
         var tick=window.parent.__sm64Fight;
@@ -124,8 +192,31 @@ static void adventure_movement(struct MarioState *m) {
                 return i ? {x:HEAPF32[i], y:HEAPF32[i+1], z:HEAPF32[i+2]} : null;
             }, Module._adventure_blocked);
     }, &fighterStep, sizeof(fighterStep));
-    if (!free || !fighterStep.control || m->heldObj || m->action != adventureAction) return;
+    if (free && fighterStep.control) adventureNative = fighterStep.traversal != 0;
+    if (!free || !fighterStep.control || m->heldObj || m->action != adventureAction ||
+        (free == 2 && !adventureNative) || (flags & (AD_SHELL | AD_WING))) return;
     if (!isfinite(fighterStep.vx+fighterStep.vy+fighterStep.vz+fighterStep.yaw)) return;
+    if ((m->flags & MARIO_WING_CAP) && !grounded && fighterStep.fly) {
+        m->forwardVel = fmaxf(32, hypotf(m->vel[0],m->vel[2]));
+        m->faceAngle[0] = 0;
+        set_mario_action(m, ACT_FLYING, 0);
+        return;
+    }
+    if (launch) {
+        m->invincTimer = 30;
+        m->faceAngle[0] = m->marioObj->header.gfx.angle[0] = 0;
+        if (launch == 2) set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+    }
+    if (adventureNative && m->floor->type == SURFACE_BURNING && grounded) {
+        // mario_handle_special_floors runs immediately after this hook.
+        // The native bounce already owns the impact, including hitlag.
+        adventureAction = m->action = ACT_FREEFALL;
+    }
+    if (adventureNative && lava) {
+        adventureBurn = 12;
+        m->particleFlags |= PARTICLE_FIRE;
+        play_sound(SOUND_MOVING_LAVA_BURN, m->marioObj->header.gfx.cameraToObject);
+    }
     if (fighterStep.control == 2 && (m->action & ACT_FLAG_AIR)) {
         set_mario_action(m, ACT_GROUND_POUND, 0);
         return;
@@ -152,12 +243,53 @@ static int adventure_step(struct MarioState *m) {
         fighterStep.vx = fmaxf(-80, fminf(80, fighterStep.x - m->pos[0]));
         fighterStep.vy = fmaxf(-80, fminf(80, fighterStep.y - m->pos[1]));
         fighterStep.vz = fmaxf(-80, fminf(80, fighterStep.z - m->pos[2]));
+        if (fabsf(fighterStep.vy) > .01f) fighterStep.grounded = 0;
     }
     vec3f_set(m->vel, fighterStep.vx, fighterStep.vy, fighterStep.vz);
     m->forwardVel = sqrtf(m->vel[0]*m->vel[0] + m->vel[2]*m->vel[2]);
     m->slideVelX = m->vel[0];
     m->slideVelZ = m->vel[2];
     m->faceAngle[0] = m->faceAngle[2] = 0;
+    if (adventureNative && ((int)fighterStep.flags & AD_WATER)) {
+        // Use CoopDX's water collision and currents, without the surface
+        // clamp in perform_water_step. A rising fighter can jump clear.
+        Vec3f step, next;
+        vec3f_copy(step, m->vel);
+        bool metal = (m->flags & MARIO_METAL_CAP) != 0;
+        // One air wedge per eight percent. Queue only native hits, since
+        // course hazards already use the ordinary SM64 health counters.
+        adventureAirDamage += fighterStep.waterDamage * 32.f;
+        if (!m->hurtCounter && adventureAirDamage >= 1) {
+            int loss = (int)fminf(64.f, adventureAirDamage);
+            adventureAirDamage -= loss;
+            // update_mario_health consumes one 64-unit tick after this
+            // movement pass. Credit a partial final tick in advance.
+            m->hurtCounter = 1;
+            m->health += 64 - loss;
+        }
+        if (!metal && !fighterStep.relocate) apply_water_current(m, step);
+        vec3f_sum(next, m->pos, step);
+        u32 result = perform_water_full_step(m, next);
+        if (result == WATER_STEP_CANCELLED) vec3f_set(m->vel, 0, 0, 0);
+        if (result == WATER_STEP_HIT_CEILING && m->vel[1] > 0) m->vel[1] = 0;
+        if (result == WATER_STEP_HIT_FLOOR) m->vel[1] = 0;
+        if (!adventureWet) m->particleFlags |= PARTICLE_WATER_SPLASH;
+        adventureWet = true;
+        m->action = !metal ? ACT_WATER_IDLE :
+            m->pos[1] > m->floorHeight + 1 ? ACT_METAL_WATER_FALLING :
+            m->forwardVel > .5f ? ACT_METAL_WATER_WALKING : ACT_METAL_WATER_STANDING;
+        m->actionState = m->actionTimer = 0;
+        m->actionArg = 0;
+        vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
+        vec3s_set(m->marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
+        set_character_animation(m, CHAR_ANIM_GENERAL_FALL);
+        return 1;
+    }
+    if (adventureWet) {
+        adventureWet = false;
+        m->particleFlags |= PARTICLE_WATER_SPLASH;
+        set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+    }
     if (!fighterStep.grounded || m->vel[1] > 0) {
         m->action = ACT_FREEFALL;
         if (fighterStep.jump) {
@@ -165,23 +297,32 @@ static int adventure_step(struct MarioState *m) {
             m->marioObj->platform = NULL;
             play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, 0);
         }
-        int result = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG);
+        int result = perform_air_step(m, fighterStep.relocate ? 0 : AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG);
         if (result == AIR_STEP_GRABBED_LEDGE) {
             set_mario_action(m, ACT_LEDGE_GRAB, 0); return 1;
         }
         if (result == AIR_STEP_GRABBED_CEILING) {
             set_mario_action(m, ACT_START_HANGING, 0); return 1;
         }
-        if (result == AIR_STEP_HIT_LAVA_WALL) {
+        if (result == AIR_STEP_HIT_LAVA_WALL && !adventureNative) {
             lava_boost_on_wall(m); return 1;
         }
+        if ((result == AIR_STEP_HIT_WALL || result == AIR_STEP_HIT_LAVA_WALL) && m->wall) {
+            float norm = hypotf(m->wall->normal.x, m->wall->normal.z);
+            if (norm > .01f) {
+                adventureWallX = m->wall->normal.x / norm;
+                adventureWallZ = m->wall->normal.z / norm;
+                adventureWall = 4;
+            }
+            if (result == AIR_STEP_HIT_LAVA_WALL) adventureLavaWall = 1;
+        }
         if (result == AIR_STEP_LANDED) {
+            adventureWall = 0;
             play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING);
             m->vel[1] = 0;
             m->action = ACT_IDLE;
             if (fighterStep.pound) adventurePound = 3;
         } else {
-            adventureWall = result == AIR_STEP_HIT_WALL;
             // The two disc physics ticks already included gravity.
             m->vel[1] = m->vel[1] == 0 && fighterStep.vy > 0 ? 0 : fighterStep.vy;
         }

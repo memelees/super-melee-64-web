@@ -198,6 +198,11 @@ async function prepare(saved = false) {
     try {
       const { loadBattle } = await import('./native-runtime.js')
       battle = await loadBattle(disc)
+      if (saved && expanded && ![...disc.cache.keys()].some((name) => /^PlKbCp[A-Za-z]{2}\.dat$/.test(name)))
+        message(
+          $('patchWarning'),
+          'For Kirby’s copy powers, clear files and open both games again. Your stars are saved separately.',
+        )
     } catch (e) {
       console.warn('Native Melee could not load', e)
       message(

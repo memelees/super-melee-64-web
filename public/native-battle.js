@@ -1,6 +1,7 @@
 // The native bridge writes scalar values into one private, bounded transfer
 // buffer. The codec below converts its 60 Hz displacements into a 30 Hz course
 // step. Only the existing duel and actor protocols cross a browser boundary.
+import { environment, environmentAfter } from './environment.js'
 import { POSE as P } from './moves.js'
 
 // Player_SetPlayerCharacter takes an external ID, while Fighter.kind uses
@@ -141,6 +142,9 @@ function capsule(out, i, x, y, z, source) {
   const both = !out[i + 15] && !out[i + 16]
   return {
     source,
+    index: out[i + 17],
+    owner: +(out[i + 18] === 1),
+    rehit: out[i + 19],
     flags: out[i + 1] & 63,
     ax: x + out[i + 2] * 10,
     ay: y + out[i + 3] * 10,
@@ -184,7 +188,7 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
     cameraYaw = undefined
   }
   function step(m, view, c, hits, world) {
-    if (disabled) return false
+    if (disabled || instance.networkFailed) return false
     const facingX = Math.sin(m.yaw),
       facingZ = Math.cos(m.yaw)
     // Older course builds report the processed stick magnitude and yaw,
@@ -200,7 +204,7 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
       dz = 0,
       grounded = m.grounded,
       percent = m.percent
-    const height = clamp((m.y - m.floorY) * 0.1, 0, 3000)
+    const height = clamp((m.y - m.floorY) * 0.1, 0, 240)
     // Buffer both ticks before any calls into SM64. A failed second native
     // tick must not leave a duplicate strike when browser controls take over.
     try {
@@ -231,7 +235,9 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
           ],
           base,
         )
+        environment(instance, view, c, sub, dy)
         instance._battleStep(ptr)
+        environmentAfter(instance, view, c, sub)
         // A step can grow Wasm memory, invalidating every previous view.
         const state = instance.HEAPF32.subarray(base, base + 256)
         if (!validate(state, id)) throw Error('Unsupported fighter or native state')
@@ -247,12 +253,23 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
       // A native special or roll has no matching browser move script.
       // Re-enter a free action before the fallback processes this input.
       m.motion = undefined
+      m.nativeScene = undefined
       m.pose = m.grounded ? P.idle : P.fall
       m.frame = m.direction = 0
       m.animation = undefined
       m.nativeEffects = []
       console.warn('Using browser fighter controls for ' + id + '.', error.message)
       return false
+    }
+    if (instance._battleSync && instance._battleNet) {
+      m.nativeScene = instance
+      m.nativeReset = reset
+      m.nativeKind = scratch[1][17]
+      m.nativeCharacter = player
+      m.nativePad = pad(c)
+      m.nativeX = right
+      m.nativeY = forward
+      m.capFlags = (view[31] & 4096 ? 1 : 0) | (view[24] ? 2 : 0) | (view[31] & 2048 ? 4 : 0)
     }
     reset = false
     age++

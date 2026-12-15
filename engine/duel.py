@@ -12,7 +12,7 @@ def add_duel(root):
         ('#include <stddef.h>', '''#include <stddef.h>
 #include <emscripten.h>'''),
         ('    s32 dialogId;', '''    s32 dialogId;
-    u8 duel[256];'''),
+    u8 duel[1280];'''),
         ('    read_packet_data(&data, &gMarioStates[localIndex]);', '''
     read_packet_data(&data, &gMarioStates[localIndex]);
     EM_ASM({

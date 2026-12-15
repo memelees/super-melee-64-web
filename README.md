@@ -18,6 +18,8 @@ Walk across the bridge, run into the front doors and take the stairs to the left
 | Look or zoom | Arrow keys | Right stick |
 | Camera mode | C | R3 |
 | Jump, jump again or swim | Space or L | X or Y |
+| Rise or dive underwater | Q or E | LB or LT |
+| Take off with the Wing Cap | Q + jump | LB + jump |
 | Talk or confirm | F or Space | X or Y |
 | Attack | J or comma | A |
 | Special | K | B |
@@ -30,13 +32,17 @@ Walk across the bridge, run into the front doors and take the stairs to the left
 
 **Fighting.** Tap attack to jab. Tap again during the combo window to follow up. Attack while walking for a tilt or while running for a dash attack. Flick a direction and attack together for a smash. Hold the attack button to charge. For up and down tilts, hold the modifier before attacking. Jump and attack in a direction for an aerial. Press shield just before landing to shorten aerial landing lag. Higher damage makes launches stronger. Collect coins to lower your percentage.
 
-**Specials.** Press K alone, while steering, or with Q or E for the four directions. Try Fox’s blaster, Mario’s fireballs, Sonic’s homing attack, or Zelda’s down special to switch to Sheik. If you remembered your game files before this update, clear the import cache and select both files again to enable Sheik. Your campaign save is separate. The compact Akaneia patch includes five Sheik colors through the retail disc. A full Akaneia disc has two more.
+**Specials.** Press K alone, while steering, or with Q or E for the four directions. Try Fox’s blaster, Mario’s fireballs, Sonic’s homing attack, or Zelda’s down special to switch to Sheik. The compact Akaneia patch includes five Sheik colors through the retail disc. A full Akaneia disc has two more.
 
 **Grabs.** Press Left Shift near another player. Attack to pummel, steer to throw forward or backward, or press Q or E to throw up or down. Grab a crate or a boss and press grab again to throw. To throw Bowser, grab his tail and circle the stick or WASD before releasing. Move the pointer and click **Controls** for in-game help.
 
-**Native fighters.** Adventure runs the Melee action and physics code in a second WebAssembly module. The same 3D movement code used by Smash Royale steers the fighter. The browser reads each attack, move frame and projectile from the running simulation. Two Melee ticks run for each course update. Select **Clear files** and reopen both games once if your remembered import predates this engine. Your campaign save is separate.
+**Native fighters.** Adventure runs two ticks of the Melee simulation for each course update. It uses Smash Royale's 3D controls and the multiplayer and traversal code from Super Melee 64. Hits use the defender’s own hurt volumes, guard and damage state. During a grab the attacker runs the pair together, including escape inputs, until the victim breaks free or resumes their own launch. Try holding Kirby's inhale through contact with Mario, then using the copied special. Sonic can target nearby players in midair.
 
-**What differs from desktop.** The Mario engine resolves terrain, scripted actions and enemy behavior. The browser handles network damage, hitstun, confirmed grabs and throws. Remote players and course enemies are outside the local Melee match, so homing, copied abilities and other opponent-dependent moves can differ. Projectile paths and Nana's position sometimes diverge. The renderer shows one fighter per player and simplified item effects. See the [engine and comparison results](melee/README.md). The previous browser controller is available with [native=0](https://memelees.github.io/super-melee-64-web/?mode=adventure&native=0).
+**Water and caps.** Steer and fight underwater. Use Q to rise and E to dive. Damage also costs air. The Metal Cap lets you walk on the bottom and protects against lava. A normal lava hit deals 24% and launches you. The Vanish Cap activates the native cloak. With a Wing Cap, hold Q and jump to fly.
+
+**Updating.** Refresh every tab before joining. Earlier releases use a different multiplayer protocol. If you remembered your files before this update, select **Clear files** and open both games again for the additional Kirby archives. Your campaign save is separate.
+
+**Desktop differences.** CoopDX resolves course terrain, scripted actions, bosses and enemy behavior. Native attacks reach those objects through the course interaction code. Projectile paths, timing over a network, partner positions and course collisions can differ from desktop. The renderer shows one fighter per player and simplified item effects. See the [engine and comparison results](melee/README.md). A group with a player using [native=0](https://memelees.github.io/super-melee-64-web/?mode=adventure&native=0) uses the compatibility duel while that player is active.
 
 ## Playing together on GitHub Pages
 

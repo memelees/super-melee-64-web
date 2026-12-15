@@ -20,6 +20,8 @@ const files = [
   'subactions',
   'duel',
   'melee',
+  'environment',
+  'native-network',
   'native-battle',
   'native-runtime',
   'specials',

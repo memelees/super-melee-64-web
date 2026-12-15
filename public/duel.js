@@ -1,5 +1,6 @@
 // Each machine owns its fighter. Peers publish attacks and animation, never
 // commands to overwrite another actor's percentage, position or velocity.
+import { packetSize, extend, readExtension, nativeNetwork } from './native-network.js'
 import { POSE as P, renderPose } from './moves.js'
 
 const SHOT = 1,
@@ -443,9 +444,10 @@ function commandGrab(m, p, attack) {
 }
 
 export function makeDuel(factories, cache) {
-  const wire = new Uint8Array(256),
+  const wire = new Uint8Array(packetSize),
     peers = new Map(),
     sent = new Map()
+  let network = nativeNetwork()
   let local = -1,
     clock = 0,
     pair = null,
@@ -461,11 +463,12 @@ export function makeDuel(factories, cache) {
   function transmit(bytes, id) {
     if (!bytes) return fast
     local = id
-    if (bytes.length === 256 && performance.now() - prepared < 400) bytes.set(wire)
+    if ((bytes.length === 256 || bytes.length === packetSize) && performance.now() - prepared < 400)
+      bytes.set(wire.subarray(0, bytes.length))
   }
   function receive(bytes, id, slot, global, x, y, z) {
     if (
-      bytes.length !== 256 ||
+      (bytes.length !== 256 && bytes.length !== packetSize) ||
       !validSlot(id) ||
       !slot ||
       !validSlot(slot) ||
@@ -477,10 +480,14 @@ export function makeDuel(factories, cache) {
     let peer = peers.get(slot)
     const sequence = peer?.id === global && peer.epoch === bytes[30] ? peer.state.seq : undefined
     const a = decode(bytes, x, y, z, sequence)
-    if (!a) {
+    if (!a || (bytes[256] && !readExtension(bytes, a, sequence))) {
       peers.delete(slot)
       return
     }
+    // A native peer can temporarily be using the legacy duel when a
+    // JS-only visitor joins. Keep advertising its capability so the
+    // remaining peers return to native combat when the visitor leaves.
+    a.nativeCapable = a.character !== undefined || bytes[packetSize - 1] === 1
     if (!peer || peer.id !== global || performance.now() - peer.at > 550) {
       peer = { id: global, slot, seen: new Map(), pending: [] }
       peers.set(slot, peer)
@@ -506,6 +513,7 @@ export function makeDuel(factories, cache) {
   function dispose() {
     if (window.__sm64Transmit === transmit) delete window.__sm64Transmit
     if (window.__sm64Receive === receive) delete window.__sm64Receive
+    network.stop()
     peers.clear()
     sent.clear()
   }
@@ -776,6 +784,36 @@ export function makeDuel(factories, cache) {
     for (const [slot] of peers) if (!remote(slot)) peers.delete(slot)
     for (const [source, entry] of sent) if (clock - entry.tick > 18) sent.delete(source)
     receipts = receipts.filter((r) => clock - r.tick < 5)
+    if (m.active && m.nativeScene && ![...peers.values()].some((p) => !p.state.nativeCapable)) {
+      try {
+        pair = null
+        const grant = network.step(m, peers, hits, local, clock, receipts)
+        encode(wire, clock, epoch, m, packetHits(hits), null, receipts, previousShots)
+        extend(wire, m, hits, previousShots, grant)
+        previousShots = hits.filter((h) => h.flags & SHOT)
+        fast = !!(
+          hits.length ||
+          receipts.length ||
+          grant ||
+          m.nativeHeld ||
+          m.effects?.length ||
+          m.pose >= P.jab ||
+          m.shield
+        )
+        prepared = performance.now()
+        return
+      } catch (error) {
+        // Missing archives in an old offline import can trap a native
+        // special. Discard the scene instead of calling back into it.
+        console.warn('Native combat stopped. Reopen both game files.', error.message)
+        m.nativeScene.networkFailed = true
+        m.nativeScene = undefined
+        for (const peer of peers.values()) peer.pending.length = 0
+        network = nativeNetwork()
+      }
+    }
+    network.stop()
+    m.nativeHeld = false
     if (m.active) {
       if (m.pose === P.shield && (m.hitlag || m.stun)) m.shield = meter / 60
       capture(m)
@@ -824,6 +862,7 @@ export function makeDuel(factories, cache) {
     previous = { ...controls }
     if (pair || m.stun || m.locked) m.animation = undefined
     encode(wire, clock, epoch, m, hits, pair, receipts, previousShots)
+    if (m.active && m.nativeScene) wire[packetSize - 1] = 1
     previousShots = m.active ? hits.filter((h) => h.flags & SHOT) : []
     fast = !!(
       m.active &&

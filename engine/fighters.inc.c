@@ -80,6 +80,7 @@ void adventure_set_fighter(int first, int second, int color) {
 
 static void adventure_begin(void) {
     adventureCount = 0;
+    adventureView.reserved = 0;
     adventureEnabled = EM_ASM_INT({
         try { return typeof window.parent.__sm64FighterFrame === 'function' ? 1 : 0; }
         catch (e) { return 0; }
@@ -134,6 +135,7 @@ static void adventure_object(struct Object *node) {
     adventureRoots[i].object = &node->header.gfx;
     struct AdventurePlayer *p = &adventureView.players[i];
     p->slot = slot;
+    if (m->flags & MARIO_METAL_CAP) adventureView.reserved += (1u << slot);
     p->pose = adventure_pose(m, &p->direction);
     p->speed = fabsf(m->forwardVel);
     p->opacity = (m->flags & MARIO_VANISH_CAP) ? 0.58f : 1.f;

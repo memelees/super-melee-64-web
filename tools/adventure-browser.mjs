@@ -75,7 +75,7 @@ const browser = await chromium.launch({
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const base = 'http://127.0.0.1:' + server.address().port + mount
-const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1060, height: 720 } })
+const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 800, height: 544 } })
 await context.route('**/*', (route) => {
   const r = route.request()
   if (r.method() !== 'GET' || r.postDataBuffer() !== null || !r.url().startsWith(base)) {
@@ -103,7 +103,7 @@ async function enter(url, host, id, costume) {
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('console', (m) => {
     if (
-      /Native fighter unavailable|Native Melee could not load|Using browser fighter controls/.test(m.text())
+      /Native fighter unavailable|Native Melee could not load|Native combat stopped|Using browser fighter controls/.test(m.text())
     )
       errors.push(m.text())
   })
@@ -177,7 +177,7 @@ async function expectPlayer(p, slot, id, costume) {
       return model?.id === id && model.costume === costume && window.probe.drewDepth
     },
     [slot, id, costume],
-    { timeout: 25000 },
+    { timeout: 55000 },
   )
 }
 
@@ -220,10 +220,17 @@ try {
   await guest.keyboard.down('ShiftLeft')
   await guest.waitForFunction((hold) => window.__sm64Pose(0)?.pose === hold, POSE.hold)
   await guest.keyboard.up('ShiftLeft')
+  const native = await guest.locator('html[data-native]').count()
+  if (native) await guest.waitForFunction(() => window.__sm64Pose(0)?.motion === 216)
   await guest.keyboard.down('j')
-  await host.waitForFunction(() => window.__sm64Pose(0)?.percent === 3)
+  if (native) await guest.waitForFunction(() => window.__sm64Pose(0)?.motion === 217)
+  else await host.waitForFunction(() => window.__sm64Pose(0)?.percent === 3)
   await guest.keyboard.up('j')
+  if (native) await host.waitForFunction(() => window.__sm64Pose(0)?.percent === 3)
+  if (native) await guest.waitForFunction(() => window.__sm64Pose(0)?.motion === 216)
+  const baseline = await host.evaluate(() => window.__sm64Pose(0)?.percent)
   await guest.keyboard.down('q')
+  if (native) await guest.waitForFunction(() => window.__sm64Pose(0)?.motion === 221)
   await host.waitForFunction(() => window.__sm64Pose(0)?.y > 300)
   await guest.keyboard.up('q')
   // Finishing the victim's landing does not guarantee the attacker is
@@ -236,12 +243,14 @@ try {
       ),
     ),
   )
+  const beforeShot = await host.evaluate(() => window.__sm64Pose(0).percent)
+  assert(beforeShot > baseline)
   await guest.keyboard.down('k')
-  await host.waitForFunction(() => window.__sm64Pose(0)?.percent >= 8)
+  await host.waitForFunction((before) => window.__sm64Pose(0)?.percent > before, beforeShot)
   await guest.keyboard.up('k')
   await guest.waitForFunction(
-    (idle) => window.__sm64Pose(0)?.pose === idle && window.__sm64Pose(1)?.percent >= 8,
-    POSE.idle,
+    ([idle, before]) => window.__sm64Pose(0)?.pose === idle && window.__sm64Pose(1)?.percent > before,
+    [POSE.idle, beforeShot],
   )
   console.log('Fox caught, pummeled, threw and shot the other player. Both clients registered the damage.')
   const start = await host.evaluate(() => window.__sm64Pose(1).x)

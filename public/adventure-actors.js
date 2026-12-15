@@ -62,21 +62,53 @@ function depthMask() {
   }
 }
 
-// Only a fading instance needs separate materials. The geometry and atlas
-// stay shared, including between players with the same costume.
-function fade(actor, amount) {
+// Use camera-space normals to reflect sky and ground across the animated
+// metal surface. Keep the costume alpha mask for hair, eyes and decals.
+function chrome(shader) {
+  shader.vertexShader =
+    'varying vec3 capNormal;\n' +
+    shader.vertexShader.replace(
+      '#include <defaultnormal_vertex>',
+      '#include <defaultnormal_vertex>\n capNormal = transformedNormal;',
+    )
+  shader.fragmentShader =
+    'varying vec3 capNormal;\n' +
+    shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `#include <alphatest_fragment>
+    vec3 nCap = normalize(capNormal);
+    vec3 rCap = reflect(vec3(0.,0.,-1.),nCap);
+    float yCap = rCap.y + .13 * rCap.x;
+    float edge = pow(1.-abs(nCap.z), 2.);
+    vec3 ground = mix(vec3(.05,.08,.12),vec3(.65,.75,.85),smoothstep(.06,.54,-yCap));
+    vec3 sky = mix(vec3(.98,1.,1.),vec3(.16,.26,.45),smoothstep(.02,.85,yCap));
+    vec3 metal = mix(ground,sky,smoothstep(-.04,.04,yCap));
+    float glint = pow(max(0.,dot(rCap,normalize(vec3(-.44,.5,.7)))),18.);
+    diffuseColor.rgb = metal * (.8 + .15 * vFighterLight) + .2 * edge + glint;`,
+    )
+}
+
+// The geometry and atlas stay shared, including between players with the
+// same costume. Only an active power-up or fade needs separate materials.
+function fade(actor, amount, metal) {
   const mesh = actor.model.object.children[0]
-  if (actor.tinted && actor.tinted !== mesh) releaseTint(actor)
-  if (amount >= 0.999) {
+  if (actor.tinted && (actor.tinted !== mesh || actor.metal !== metal)) releaseTint(actor)
+  if (amount >= 0.999 && !metal) {
     if (actor.tinted) actor.tinted.material = actor.original
     return
   }
   if (!actor.tinted) {
+    actor.metal = metal
     actor.tinted = mesh
     actor.original = mesh.material
     actor.translucent = mesh.material.map((base) => {
       const copy = base.clone()
-      copy.onBeforeCompile = base.onBeforeCompile
+      copy.onBeforeCompile = metal
+        ? (shader, renderer) => {
+            base.onBeforeCompile(shader, renderer)
+            chrome(shader)
+          }
+        : base.onBeforeCompile
       copy.transparent = true
       // The game lives beneath this transparent canvas. Write a single
       // premultiplied silhouette to it even where body triangles overlap.
@@ -109,8 +141,11 @@ function animate(actor, tick, pose, direction, speed, slot) {
     const state = window.__sm64Pose?.(slot)
     const indexed = state && state.pose === pose && Number.isInteger(state.animation)
     actor.model.pose(indexed ? renderPose(state) : pose, indexed ? state.frame : speed, direction)
-    obj.position.set(0, 0, 0)
-    obj.rotation.x = 0
+    // During wing flight the desktop engine rotates the DamageFlyTop
+    // clip a quarter turn about the torso. That rotation is not in the DAT.
+    const flying = !!(state?.capFlags & 4)
+    obj.position.set(0, flying ? 7 : 0, flying ? -7 : 0)
+    obj.rotation.x = flying ? Math.PI / 2 : 0
     return
   }
   if (actor.pose !== pose || actor.direction !== direction || tick < actor.start) {
@@ -223,7 +258,7 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0) 
       actor.root.matrix.fromArray(data, p + 8).scale(size)
       actor.root.matrixWorldNeedsUpdate = true
       animate(actor, tick, data[p + 4], data[p + 5], data[p + 7], slot)
-      fade(actor, opacity)
+      fade(actor, opacity, !!(data[19] & (1 << slot)))
       // During a join the engine can create the player before the initial
       // Lakitu camera cuts to them. Wait for its first in-front pose.
       if (!slot && data[p + 22] < -5 && opacity > 0.1) localVisible = true

@@ -5,7 +5,7 @@
   const MAX_SLOTS = 15 // MAX_PLAYERS minus the host
   const MAX_PACKET = 3000
   const RING_SIZE = 128 * 1024
-  const protocol = 'adventure-v2'
+  const protocol = 'adventure-v3'
   const nonce = () =>
     Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('')
 

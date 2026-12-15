@@ -19,6 +19,8 @@ export async function cacheBattle(disc) {
   const files = [...entries.keys()].filter(
     (name) =>
       common.has(name.replace(/^@us\//, '')) ||
+      /^EfKb[A-Za-z]{2}\.dat$/.test(name) ||
+      /^PlKb(?:Nr)?Cp[A-Za-z]{2}\.dat$/.test(name) ||
       /^Ef[A-Za-z]{2}Data\.dat$/.test(name) ||
       /^Pl[A-Za-z]{2}(AJ|Nr)?\.dat$/.test(name),
   )
@@ -95,7 +97,7 @@ export async function loadBattle(disc) {
     if (who < 0 || (who > 25 && !expanded)) return null
     let started = false
     const module = {
-      ...(who > 25 ? expanded : source),
+      ...(expanded || source),
       print() {},
       printErr(text) {
         if (/panic|error|fail|abort/i.test(text)) console.warn(text)
@@ -111,7 +113,7 @@ export async function loadBattle(disc) {
     }
     try {
       create(module).catch((e) => console.warn('Melee runtime', e))
-      if (started && who > 25) {
+      if (started && expanded) {
         module.FS.mkdir('/aka')
         for (const name of ['MxDt.dat', ...'Wf Dd Lz Lc Sn De Ts'.split(' ').map((id) => 'Pl' + id + '.dat')])
           module.FS.writeFile('/aka/' + name, disc.cache.get(name))
