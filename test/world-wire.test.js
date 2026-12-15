@@ -278,3 +278,67 @@ test(
     assert.deepEqual(next.previous, delivered)
   },
 )
+
+test('a silent WebRTC guest frees a native slot even without a close event', async () => {
+  const { PagesSocket } = await import('../public/pages.js')
+  const events = []
+  const socket = Object.assign(Object.create(PagesSocket.prototype), {
+    hosting: true,
+    active: true,
+    user: { id: 1 },
+    guests: new Map(),
+    emit: (msg) => events.push(msg),
+  })
+  const closed = []
+  for (let i = 2; i <= 32; i++) {
+    const conn = {
+      open: true,
+      send() {},
+      close() {
+        closed.push(i)
+      },
+    }
+    socket.guests.set(conn, { id: i, native: true, seen: performance.now() - (i < 5 ? 11000 : 4000) })
+  }
+  socket.send(JSON.stringify({ t: 'frame' }))
+  assert.deepEqual(closed, [2, 3, 4])
+  assert.equal(events.length, 2)
+  assert.equal(events[0].t, 'members')
+  assert.equal(events[0].peers.length, 29)
+  assert.equal(events[1].t, 'frame')
+})
+
+test('a native trap restores the completed match once and leaves the score intact', async (t) => {
+  const { createNativeMatch } = await import('../public/world-battle.js')
+  const m = world()
+  m.terrain = { water: () => -Infinity, out: () => false }
+  m.items = [
+    { itemKind: 12, x: 1, y: 2, z: 3 },
+    { itemKind: 54, x: 2, y: 3, z: 4 },
+  ]
+  const trap = new WebAssembly.RuntimeError('test trap')
+  const dropped = [],
+    scenes = []
+  t.mock.method(console, 'warn', () => {})
+  const engine = createNativeMatch(() => {
+    const heap = new Float32Array(32 * 32)
+    scenes.push(heap)
+    return {
+      HEAPF32: heap,
+      _worldBuffer: () => 0,
+      _worldInit: () => true,
+      _worldStep() {
+        throw trap
+      },
+      _worldDrop(...args) {
+        dropped.push(args)
+      },
+    }
+  }, m)
+  engine.step(m, new Map(), () => {})
+  assert.equal(scenes.length, 2)
+  assert.equal(scenes[1][12], m.players[0].damage)
+  assert.deepEqual(dropped, [[12, 10, 22, 30]])
+  assert.throws(() => engine.step(m, new Map(), () => {}), trap)
+  assert.equal(scenes.length, 2)
+})

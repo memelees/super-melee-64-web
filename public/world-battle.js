@@ -128,7 +128,11 @@ function schedule(game, m, bag, first) {
 }
 
 export function createNativeMatch(battle, m, previous) {
-  let game, base, round, elapsed
+  let game,
+    base,
+    round,
+    elapsed,
+    recoveredAt = -Infinity
   const owners = [],
     slots = [],
     bag = [],
@@ -170,7 +174,24 @@ export function createNativeMatch(battle, m, previous) {
         owners[slot] = p.alive ? p.id : undefined
         writePad(game.HEAPF32, base + slot * stride, p, inputs.get(p.id) || neutral, m.terrain, reset)
       }
-      const state = game._worldStep() >>> 2
+      let state
+      try {
+        state = game._worldStep() >>> 2
+      } catch (err) {
+        // A native trap invalidates that Wasm instance. The JS room still
+        // holds the last completed frame. Rebuild once from that state,
+        // using the same rules as a host handoff. Never loop on a bad save.
+        if (
+          !(err instanceof WebAssembly.RuntimeError || err?.name === 'ExitStatus') ||
+          m.tick - recoveredAt < 600
+        )
+          throw err
+        console.warn('Restoring native match after a fighter engine fault', err)
+        recoveredAt = m.tick
+        previous = { items: m.items }
+        start()
+        return
+      }
       if (!state) throw Error('Native scene ended')
       for (const p of m.players) {
         if (!p.alive) continue

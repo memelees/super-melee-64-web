@@ -125,6 +125,30 @@ if (expanded) {
   assert.equal(state[30][1], 0)
   assert.equal(state[31][1], 0)
   console.log('Character replacement with a live Akaneia projectile passed')
+
+  // Diddy's side special writes the opponent's jump counter on release.
+  // Exercise the borrowed retail fighter as well as an Akaneia opponent.
+  for (const i of slots) {
+    const victim = i % 2
+    input[i] = spawn(i, victim ? (i < 16 ? 'Fx' : 'Sn') : 'Dd')
+    input[i][6] = 0
+    input[i][7] = ((i >> 1) % 4 - 1.5) * 135 + victim * 10
+    input[i][9] = ((i >> 3) - 1.5) * 150
+    input[i][11] = victim ? -Math.PI / 2 : Math.PI / 2
+  }
+  for (let t = 0; t < 110; t++) {
+    for (let i = 0; i < count; i += 2) {
+      input[i][3] = t === 20 ? 0x200 : t === 44 ? 0x100 : 0
+      input[i][4] = +(t >= 19 && t < 58)
+    }
+    state = step()
+    if (t === 44) assert.equal(state[0][2], 353, 'Diddy did not capture his opponent')
+  }
+  for (let i = 1; i < count; i += 2) {
+    assert(state[i][10] > 0, 'No throw damage for slot ' + i)
+    assert.equal(state[i][12], i - 1, 'Wrong Diddy credited for the throw')
+  }
+  console.log('Diddy side-special throws against retail and Akaneia fighters passed')
 }
 
 // Confirm that two high slots perform a real pummel and up throw while

@@ -99,7 +99,7 @@ Each course has a spinning star at its summit. Climb with double jumps, collect 
 
 Movement aims your attacks. Hold Q or E with a strike or special for a vertical variant. After a grab, attack to pummel or aim to throw. Press F6, choose a new fighter or costume, then confirm to switch in place. Escape cancels the change.
 
-**Fighters.** One native Melee match controls movement, grabs, throws, shields, damage, knockback and specials. Melee level-9 CPUs fill vacant slots. A player joining Free Roam replaces one CPU, and a CPU returns when that player leaves. Everyone has a short overhead tag. A source-only build without the Melee engine uses a separate JavaScript controller and separate rooms.
+**Fighters.** One native Melee match controls movement, grabs, throws, shields, damage, knockback and specials. Melee level-9 CPUs fill vacant slots. A player joining Free Roam replaces one CPU, and a CPU returns when that player leaves. The Pages host also reclaims silent connections after ten seconds without input or a ping. Everyone has a short overhead tag. A source-only build without the Melee engine uses a separate JavaScript controller and separate rooms.
 
 **Items.** A first drop lands near players at the start of a fight. More drops appear near fighters during play. The selection rotates through the 35 common Melee items. Stand near one and press attack to pick it up. Attack again to use it, or aim and press grab to throw it. Walk into a star or mushroom to activate it. Fighters and CPUs can take the same drops. Special moves also create their own native projectiles.
 

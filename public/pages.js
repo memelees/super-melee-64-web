@@ -90,7 +90,19 @@ export class PagesSocket {
     if (!this.active) return
     if (msg.t === 'frame' && this.hosting) {
       this.previous = msg
-      for (const conn of this.guests.keys()) write(conn, msg)
+      // A dead WebRTC connection can stay open for over a minute. A
+      // running guest sends inputs and a ping every 2.5 seconds, including
+      // when spectating. Reclaim silent slots in a single membership update.
+      const now = performance.now()
+      let changed = false
+      for (const [conn, peer] of this.guests) {
+        if (peer.native && now - peer.seen > 10000) {
+          this.guests.delete(conn)
+          changed = true
+          conn.close()
+        } else write(conn, msg)
+      }
+      if (changed) this.emit({ t: 'members', peers: this.members() })
       this.emit(msg)
     } else if (msg.t === 'fighter' || msg.t === 'input') {
       if (this.hosting) this.process(this.user, msg)
@@ -309,13 +321,16 @@ export class PagesSocket {
         const ids = new Set(this.members().map((p) => p.id))
         let id = Number.isInteger(msg.id) && msg.id > 0 && msg.id < 1000000 ? msg.id : identity()
         while (ids.has(id)) id = identity()
-        peer = { ...clean, id }
+        peer = { ...clean, id, seen: now }
         this.guests.set(conn, peer)
         clearTimeout(deadline)
         write(conn, { t: 'joined', id })
         this.emit({ t: 'members', peers: this.members() })
-      } else if (msg.t === 'ping' && Number.isFinite(msg.at)) write(conn, { t: 'pong', at: msg.at })
-      else this.process(peer, msg)
+      } else if (this.guests.has(conn)) {
+        peer.seen = now
+        if (msg.t === 'ping' && Number.isFinite(msg.at)) write(conn, { t: 'pong', at: msg.at })
+        else this.process(peer, msg)
+      }
     })
     const drop = () => {
       clearTimeout(deadline)

@@ -43,6 +43,7 @@ The builds use local imports and their own room discovery through PeerJS. They d
 | Test | Observed result |
 | --- | --- |
 | Native world in Chrome | A Chrome host and 31 scripted WebSocket clients received identical snapshots on all four maps. Guests sent controls, replaced CPUs and returned their slots to CPU control on departure. |
+| Local WebRTC load | One rendered Chrome host with 31 scripted PeerJS guests and local signaling filled both modes. Each guest received at least 90 identical snapshots, sent acknowledged controls and participated in a shared match with native hits and items. |
 | WebRTC | Two separate Chrome profiles shared a native Battle Royale on Bob-omb Battlefield. The guest continued with 31 CPUs after the host closed. |
 | Native controllers | All 32 camera inputs moved in their intended directions. Level-9 CPUs dealt damage. Slots 30 and 31 performed a grab, pummel and up throw while slot 29 swam. Repeated rosters included 32 Ice Climbers pairs, 32 Diddys and 32 Tails. |
 | Two isolated Chrome profiles in compatibility mode | Retail plus local Akaneia overlay on one browser and direct Akaneia on the other. Both saw two humans, 30 CPUs and identical state frames. Jump, fighter change, attack, host transfer and course returns worked. |
