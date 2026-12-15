@@ -2,6 +2,7 @@
 // per course tick. Heights refer to the current tick's starting feet.
 export const WATER = 512
 export const WING_CAP = 32768
+export const WING_FADING = 65536
 const RIDING = 1024 | 2048 // Shell and wing flight
 const METAL = 4096
 const CAP_MANAGED = 8192
@@ -20,7 +21,7 @@ export function environment(instance, view, c, sub, dy) {
   // Wearing a cap is independent of the legacy, hosted SM64 flight
   // action. Melee keeps the jump button and can still start aerials.
   const wing = !!(flags & WING_CAP) && !(flags & (WATER | RIDING | METAL))
-  env[0] = flags & ~WING_CAP
+  env[0] = flags & ~(WING_CAP | WING_FADING)
   env[14] = +wing
   // While CoopDX steers a shell or the wing cap, keep the hosted Melee
   // pose but do not feed those same controls to the combat callbacks.

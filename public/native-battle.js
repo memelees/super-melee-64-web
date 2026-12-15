@@ -3,7 +3,7 @@ import { readCompanion } from './companion.js'
 // The native bridge writes scalar values into one private, bounded transfer
 // buffer. The codec below converts its 60 Hz displacements into a 30 Hz course
 // step. Only the existing duel and actor protocols cross a browser boundary.
-import { environment, environmentAfter, WING_CAP } from './environment.js'
+import { environment, environmentAfter, WING_CAP, WING_FADING } from './environment.js'
 import { POSE as P } from './moves.js'
 
 // Player_SetPlayerCharacter takes an external ID, while Fighter.kind uses
@@ -213,7 +213,8 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
         (view[31] & 4096 ? 1 : 0) |
         (view[24] ? 2 : 0) |
         (view[31] & 2048 ? 4 : 0) |
-        (view[31] & WING_CAP ? 8 : 0)
+        (view[31] & WING_CAP ? 8 : 0) |
+        (view[31] & WING_FADING ? 16 : 0)
     }
     reset = false
     age++

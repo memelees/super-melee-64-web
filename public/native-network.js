@@ -143,7 +143,7 @@ export function readExtension(b, a, prior) {
     percent: f(280),
     frame: f(284),
     hits,
-    capFlags: b[279] & 15,
+    capFlags: b[279] & 31,
     link: b[274],
     target: b[275],
     serial: u(276),

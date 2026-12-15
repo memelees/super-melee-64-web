@@ -8,7 +8,7 @@ extern u32 perform_water_full_step(struct MarioState *, Vec3f);
 extern void apply_water_current(struct MarioState *, Vec3f);
 
 // Match the local fighter's traversal flags. These never enter a room packet.
-enum { AD_SLIDE = 32, AD_WATER = 512, AD_SHELL = 1024, AD_WING = 2048, AD_METAL = 4096, AD_WING_CAP = 32768 };
+enum { AD_SLIDE = 32, AD_WATER = 512, AD_SHELL = 1024, AD_WING = 2048, AD_METAL = 4096, AD_WING_CAP = 32768, AD_WING_FADING = 65536 };
 
 static struct {
     float x, y, z, yaw, intended, stick, grounded, vx, vy, vz;
@@ -126,7 +126,10 @@ static void adventure_movement(struct MarioState *m) {
     adventureControl = false;
     if (m->heldObj && (m->input & INPUT_B_PRESSED)) adventure_throw(m);
     int flags = (m->flags & MARIO_METAL_CAP) ? AD_METAL : 0;
-    if (m->flags & MARIO_WING_CAP) flags |= AD_WING_CAP;
+    if (m->flags & MARIO_WING_CAP) {
+        flags |= AD_WING_CAP;
+        if (m->capTimer && m->capTimer <= 60) flags |= AD_WING_FADING;
+    }
     if (m->action == ACT_FLYING && !(flags & AD_WING_CAP)) flags |= AD_WING;
     else if (m->action & ACT_FLAG_RIDING_SHELL) flags |= AD_SHELL;
     else if (m->waterLevel > -10000 && m->pos[1] < m->waterLevel + (adventureWet ? 20 : -70)) flags |= AD_WATER;
@@ -356,7 +359,11 @@ void adventure_wing_camera(struct Camera *camera) {
     }
     if (gGlobalTimer - frame > 1) blend = 0;
     frame = gGlobalTimer;
-    int flying = adventureNative && (m->flags & MARIO_WING_CAP) && (m->action & ACT_FLAG_AIR)
+    // When time runs out high above the floor, keep the landing in view.
+    // A normal jump never starts this camera on its own.
+    int descending = blend > 0 && m->pos[1] - m->floorHeight > 390.f;
+    int flying = adventureNative && ((m->flags & MARIO_WING_CAP) || descending)
+                 && (m->action & ACT_FLAG_AIR)
                  && !((int)fighterStep.flags & (AD_WATER | AD_SHELL));
     blend = flying ? fminf(1.f, blend + .10f) : fmaxf(0.f, blend - .085f);
     if (!blend) return;

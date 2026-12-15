@@ -356,7 +356,9 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
     anchor.y += lift
     anchor.z -= lift * 0.55
     w.root.scale.setScalar(ratio)
-    w.material.opacity = opacity
+    // The course starts fading the music two seconds before the cap expires.
+    // Pulse both feathers without interrupting the jump or resetting the flap.
+    w.material.opacity = opacity * (state.capFlags & 16 ? 0.64 + 0.36 * Math.cos(tick * Math.PI / 6) : 1)
     const air = !state.grounded
     const fresh = !w.root.visible || w.tick === undefined || tick < w.tick || tick - w.tick > 5
     w.root.visible = true
