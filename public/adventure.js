@@ -33,7 +33,7 @@ export function startAdventure({
 }) {
   const frame = document.createElement('iframe')
   frame.id = 'adventure'
-  frame.title = 'Super Melee 64 Adventure'
+  frame.title = 'Super Melee 64 Free Roam'
   frame.tabIndex = -1
   frame.allow = 'autoplay'
   const loading = document.getElementById('loading')
@@ -68,7 +68,7 @@ export function startAdventure({
   function storageWarning() {
     if (warned) return
     warned = true
-    toast('Browser storage is unavailable. Adventure progress may be lost.')
+    toast('Browser storage is unavailable. Progress may be lost.')
   }
   try {
     const record = JSON.parse(localStorage.getItem(key))
@@ -93,8 +93,8 @@ export function startAdventure({
     if (changed && state.host && saved) save(saved)
     if (ready) {
       status.textContent = solo
-        ? 'Adventure · Offline'
-        : (room || 'Open adventure') + ' · ' + state.players + '/16' + (state.host ? ' · Host' : '')
+        ? 'Free Roam · Offline'
+        : (room || 'Free Roam') + ' · ' + state.players + ' online' + (state.host ? ' · Host' : '')
     }
   }
   function error(message) {
@@ -108,7 +108,7 @@ export function startAdventure({
   loading.hidden = false
   document.body.classList.add('adventuring')
   const timer = setTimeout(
-    () => error('Adventure took too long to start. Try again or choose Offline.'),
+    () => error('Free Roam took too long to start. Try again or choose Offline.'),
     85000,
   )
   window.__sm64Pad = adventureInput

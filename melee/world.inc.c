@@ -14,7 +14,20 @@ EM_JS(float, webMapFloor, (float x, float y, float z), {
 });
 
 float browserWorldHeight(const Vec3 *pos) {
-    return world_ready ? webMapFloor(pos->x, pos->y, pos->z) : 0;
+    if (!world_ready) return 0;
+    if (!campaign_mode) return webMapFloor(pos->x, pos->y, pos->z);
+    // The course owns the local player's support plane (height zero).
+    // Other actors and articles query the absolute map at their own origin.
+    HSD_GObj *actor = Player_GetEntity(0);
+    if (actor) {
+        Fighter *player = actor->user_data;
+        if (fabsf(pos->x - player->cur_pos.x) < .01f &&
+            fabsf(pos->z - player->cur_pos.z) < .01f &&
+            fabsf(pos->y - player->cur_pos.y) < .01f)
+            return browser_floor_y;
+    }
+    return webMapFloor(pos->x + campaign_offset.x, pos->y + campaign_offset.y,
+                       pos->z + campaign_offset.z) - campaign_offset.y;
 }
 
 static int validKind(int id) {
@@ -98,6 +111,9 @@ static void worldAlign(HSD_GObj *obj, const float *in, int reset) {
         fp->coll_data.env_flags = 0;
         ftCommon_8007D5D4(fp);
         ftCo_Fall_Enter(obj);
+        // Late joins skip the entrance animation. Restore the model's
+        // authored scale before testing bone-based hurtboxes and grabs.
+        Fighter_UpdateModelScale(obj);
         fp->self_vel.y = -.1f;
         m3d_SetLane(fp, sinf(in[11]), cosf(in[11]));
     } else if (in[17] && fp->ground_or_air == GA_Air) {
@@ -108,10 +124,19 @@ static void worldAlign(HSD_GObj *obj, const float *in, int reset) {
     if (in[13] && fp->x1990 < 2) ftColl_8007B760(obj, 2);
 }
 
-float *worldStep(void) {
-    if (!world_ready) return NULL;
+static void worldActorsBefore(void) {
     for (int i = 0; i < world_count; ++i) {
+        if (campaign_mode && campaignReserved(i)) continue;
         const float *in = world_data[i];
+        float local[32];
+        if (campaign_mode) {
+            memcpy(local, in, sizeof local);
+            local[7] -= campaign_offset.x;
+            local[8] -= campaign_offset.y;
+            local[9] -= campaign_offset.z;
+            local[15] -= campaign_offset.y;
+            in = local;
+        }
         int kind = (int)in[1];
         if (!in[0] || !validKind(kind)) {
             worldRemove(i);
@@ -122,14 +147,29 @@ float *worldStep(void) {
         if (create) worldCreate(i, kind, in[2] != 0);
         HSD_GObj *obj = Player_GetEntity(i);
         if (!obj) continue;
-        worldAlign(obj, in, reset);
         Fighter *fp = obj->user_data;
-        fp->dmg.x1830_percent = in[12];
+        if (campaign_mode && !reset && fp->kind == Ft_Kind_Popo) {
+            HSD_GObj *partner = Player_GetEntityAtIndex(i, 1);
+            if (partner && partner != obj)
+                shift(partner, (Vec3){in[7] - fp->cur_pos.x, in[8] - fp->cur_pos.y, in[9] - fp->cur_pos.z});
+        }
+        worldAlign(obj, in, reset);
+        // Human attacks can arrive between the snapshot and this tick.
+        fp->dmg.x1830_percent = campaign_mode && !reset && campaign_net_percent[i] > 0
+            ? campaign_net_percent[i] : in[12];
+        campaign_net_percent[i] = 0;
         if (reset && fp->kind == Ft_Kind_Popo) {
             HSD_GObj *nana = Player_GetEntityAtIndex(i, 1);
             if (nana && nana != obj) worldAlign(nana, in, 1);
         }
-        if (reset) memset(swim_state[i], 0, sizeof swim_state[i]);
+        if (reset) {
+            memset(swim_state[i], 0, sizeof swim_state[i]);
+            if (campaign_mode) {
+                memset(world_state[i], 0, sizeof world_state[i]);
+                for (unsigned peer = 1; peer < 16; peer++)
+                    memset(net_victims[peer][i], 0, sizeof net_victims[peer][i]);
+            }
+        }
         for (int j = 0; j < 2; ++j) {
             HSD_GObj *actor = Player_GetEntityAtIndex(i, j);
             if (!actor) continue;
@@ -139,13 +179,15 @@ float *worldStep(void) {
         }
     }
     worldPreparePads();
-    smb_native_actor_environments();
-    advance();
+}
+
+static void worldActorsAfter(void) {
     for (int i = 0; i < world_count; ++i) {
         float *out = world_state[i];
         HSD_GObj *obj = Player_GetEntity(i);
         out[0] = 0;
-        if (!obj || !world_data[i][0]) continue;
+        if (!obj || (campaign_mode && i && campaignReserved(i)) ||
+            ((!campaign_mode || i) && !world_data[i][0])) continue;
         Fighter *fp = obj->user_data;
         float lx = 1, lz = 0;
         m3d_GetLane(fp, &lx, &lz);
@@ -165,14 +207,33 @@ float *worldStep(void) {
         out[13] = fp->item_gobj ? (int)((Item*)fp->item_gobj->user_data)->kind : -1;
         out[14] = fp->is_metal | (fp->x2226_b4 << 1);
         out[15] = fp->x34_scale.y;
-        out[16] = Player_GetCpuLevel(i);
-        out[17] = Player_GetPlayerSlotType(i) == Gm_PKind_Cpu;
+        if (campaign_mode) {
+            out[5] += campaign_offset.x;
+            out[6] += campaign_offset.y;
+            out[7] += campaign_offset.z;
+        } else {
+            out[16] = Player_GetCpuLevel(i);
+            out[17] = Player_GetPlayerSlotType(i) == Gm_PKind_Cpu;
+        }
     }
+}
+
+float *worldStep(void) {
+    if (!world_ready || campaign_mode) return NULL;
+    worldActorsBefore();
+    smb_native_actor_environments();
+    advance();
+    worldActorsAfter();
     return world_state[0];
 }
 
 int worldDrop(int kind, float x, float y, float z) {
     if (!world_ready || kind < 0 || kind >= It_Kind_Common_End) return 0;
+    if (campaign_mode) {
+        x -= campaign_offset.x;
+        y -= campaign_offset.y;
+        z -= campaign_offset.z;
+    }
     SpawnItem spawn = {0};
     spawn.kind = kind;
     spawn.prev_pos = spawn.pos = (Vec3){x, y, z};
@@ -184,5 +245,8 @@ int worldDrop(int kind, float x, float y, float z) {
     it->pos = (Vec3){x, y, z};
     it->x378_itemColl.cur_pos = it->x378_itemColl.prev_pos = it->x378_itemColl.last_pos = it->pos;
     HSD_JObjSetTranslate(obj->hsd_obj, &it->pos);
+    if (campaign_mode) campaignSetArticle(it, 1);
     return 1;
 }
+
+#include "campaign.inc.c"

@@ -129,7 +129,7 @@ const radial = (p) => Math.hypot(p.x, p.z)
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 const living = (p) => p.alive
 const human = (p) => !p.bot
-const names = [
+export const names = [
   'Kite',
   'Pip',
   'Volt',

@@ -5,7 +5,7 @@
   const MAX_SLOTS = 15 // MAX_PLAYERS minus the host
   const MAX_PACKET = 3000
   const RING_SIZE = 128 * 1024
-  const protocol = 'adventure-v3'
+  const protocol = 'roam-v4'
   const nonce = () =>
     Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('')
 
@@ -60,6 +60,8 @@
     init,
     send,
     kickSlot,
+    course,
+    share,
     drainRecvBuffer,
     drainDisconnects,
     shutdown,
@@ -102,7 +104,7 @@
     if (session && net.roomId === room && session.solo === solo) return
     shutdown()
     const s = (session = { solo, queue: [], bytes: 0, gone: 0, pending: new Set() })
-    if (!/^[a-z0-9_-]{1,64}$/.test(room)) return fail(s, 'This adventure room code is invalid.')
+    if (!/^[a-z0-9_-]{1,64}$/.test(room)) return fail(s, 'This room code is invalid.')
     net.roomId = room
     net.hostPeerId = roomKey(room)
     if (solo) {
@@ -112,10 +114,7 @@
       return
     }
     if (!window.Peer) return fail(s, 'Online play is unavailable. Choose Offline to keep playing.')
-    s.deadline = setTimeout(
-      () => fail(s, 'Could not connect to this adventure. Retry or choose Offline.'),
-      20000,
-    )
+    s.deadline = setTimeout(() => fail(s, 'Could not connect to this room. Retry or choose Offline.'), 20000)
     connect(s, true)
   }
 
@@ -136,7 +135,7 @@
         listenForTabs(s)
       } else {
         const conn = peer.connect(net.hostPeerId, { reliable: true, serialization: 'raw', label: protocol })
-        if (!conn) return fail(s, 'Could not reach the adventure host.')
+        if (!conn) return fail(s, 'Could not reach the room host.')
         attach(s, conn, 0)
       }
     })
@@ -159,10 +158,10 @@
         net.peer = null
         peer.destroy()
         joinLocalOrRemote(s)
-      } else if (!net.isConnected()) fail(s, 'Could not reach the adventure host. Retry or choose Offline.')
+      } else if (!net.isConnected()) fail(s, 'Could not reach the room host. Retry or choose Offline.')
     })
     const lost = () => {
-      if (active()) fail(s, 'Adventure connection lost. Rejoin the room or choose Offline.')
+      if (active()) fail(s, 'Connection lost. Rejoin the room or choose Offline.')
     }
     peer.on('close', lost)
     peer.on('disconnected', lost)
@@ -211,7 +210,7 @@
       if (s !== session || !s.tab || data?.ready !== token) return
       clearTimeout(s.fallback)
       hub.close()
-      if (data.full) return fail(s, 'This adventure room is full. Choose another room.')
+      if (data.full) return fail(s, 'This room is full. Choose another room.')
       s.tab = null
       net.peer = { id: key, disconnected: false }
       attach(s, tab, 0)
@@ -240,10 +239,11 @@
         return fail(
           s,
           wasOpen
-            ? 'The host left this adventure. Rejoin or start a new room.'
-            : 'Could not reach the adventure host. Try another room or choose Offline.',
+            ? 'The host left. Rejoin or start a new room.'
+            : 'Could not reach the host. Try another room or choose Offline.',
         )
       if (wasOpen) s.gone |= 1 << slot
+      if (s.locations?.delete(slot)) assign(s)
       // Never deliver late packets from the previous owner of a reused slot.
       s.queue = s.queue.filter((pkt) => pkt.slotId !== slot)
       s.bytes = s.queue.reduce((n, pkt) => n + 4 + pkt.data.length, 0)
@@ -271,6 +271,8 @@
         buffer.byteLength > MAX_PACKET
       )
         return close()
+      if (buffer.byteLength >= 10 && new DataView(buffer).getUint32(0) === FIGHTERS)
+        return route(s, slot, buffer)
       const size = 4 + buffer.byteLength
       if (s.bytes + size > 4 * RING_SIZE || s.queue.length >= 4096) return
       s.bytes += size
@@ -286,6 +288,100 @@
       conn.on('close', close)
     }
     if (conn.open) opened()
+  }
+
+  // Keep CPU updates off CoopDX's packet queue. One player in each
+  // level/area/act runs the AI. The room host assigns that role from
+  // authenticated connection slots, even when exploring another course.
+  const FIGHTERS = 0xff464734
+  function packet(key, type, flag, count, data) {
+    const bytes = new Uint8Array(12 + (data?.byteLength || 0))
+    const head = new DataView(bytes.buffer)
+    head.setUint32(0, FIGHTERS)
+    head.setUint32(4, key)
+    bytes[8] = type
+    bytes[9] = +flag
+    bytes[10] = count
+    if (data) bytes.set(data, 12)
+    return bytes.buffer
+  }
+
+  function assign(s) {
+    const groups = new Map()
+    for (const [slot, place] of s.locations) {
+      if (!place.key) continue
+      const group = groups.get(place.key) || { leader: slot, seats: [], expanded: true }
+      group.leader = Math.min(slot, group.leader)
+      group.seats.push(slot)
+      group.expanded &&= place.expanded
+      groups.set(place.key, group)
+    }
+    s.groups = groups
+    for (const [key, group] of groups) {
+      const count = group.seats.length
+      for (const slot of group.seats) {
+        const leader = slot === group.leader
+        if (!slot) s.role = { leader, count, expanded: group.expanded }
+        else send(slot, packet(key, 1, +leader | (group.expanded ? 2 : 0), count))
+      }
+    }
+  }
+
+  function locate(s, slot, key, expanded) {
+    s.locations ||= new Map()
+    const old = s.locations.get(slot)
+    if (old?.key === key && old.expanded === expanded) return
+    s.locations.set(slot, { key, expanded })
+    assign(s)
+  }
+
+  function course(key, expanded) {
+    const s = session
+    const alone = { leader: true, count: 1, expanded }
+    if (!s || s.solo || !net.isConnected()) return alone
+    if (s.key !== key || expanded !== s.expanded) {
+      s.key = key
+      s.expanded = expanded
+      s.role = null
+      if (net.isHost) locate(s, 0, key, expanded)
+      else send(0, packet(key, 0, expanded, 0))
+    }
+    return s.role || alone
+  }
+
+  function distribute(s, slot, key, type, buffer) {
+    const group = s.groups?.get(key)
+    if (!group || !group.seats.includes(slot) || (type === 2) !== (slot === group.leader)) return
+    for (const dest of group.seats) {
+      if (dest === slot || (type === 3 && dest !== group.leader)) continue
+      if (dest) send(dest, buffer)
+      else net.onCrowd?.(new Uint8Array(buffer, 12), type === 3)
+    }
+  }
+
+  function route(s, slot, buffer) {
+    if (buffer.byteLength < 12) return
+    const key = new DataView(buffer).getUint32(4)
+    const bytes = new Uint8Array(buffer)
+    const type = bytes[8]
+    if (net.isHost) {
+      if (!type && bytes.length === 12) locate(s, slot, key, !!bytes[9])
+      else if (type === 2 || type === 3) distribute(s, slot, key, type, buffer)
+    } else if (key === s.key) {
+      if (type === 1 && bytes[10] && bytes[10] <= 16)
+        s.role = { leader: !!(bytes[9] & 1), count: bytes[10], expanded: !!(bytes[9] & 2) }
+      else if ((type === 2 || type === 3) && s.role?.leader === (type === 3))
+        net.onCrowd?.(bytes.subarray(12), type === 3)
+    }
+  }
+
+  function share(bytes) {
+    const s = session
+    if (!s?.key || !(s.role?.count > 1) || !bytes?.length || bytes.length > MAX_PACKET - 12) return
+    const type = s.role.leader ? 2 : 3
+    const buffer = packet(s.key, type, 0, 0, bytes)
+    if (net.isHost) distribute(s, 0, s.key, type, buffer)
+    else send(0, buffer)
   }
 
   function kickSlot(slot) {

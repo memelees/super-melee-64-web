@@ -109,12 +109,23 @@ async function enter(url, host, id, costume) {
     )
       errors.push(m.text())
   })
+  if (host) {
+    // A bookmark or an older map invite must never drop into a standalone fight.
+    for (const query of ['', '?map=bob', '?mode=royale&map=arena&room=ACE123']) {
+      await p.goto(base + query)
+      assert.match(await p.textContent('#summary'), /Free Roam/)
+      assert.equal(await p.locator('#modes, #mapChoice').count(), 0)
+      assert.equal(await p.inputValue('#code'), query.includes('room=') ? 'ACE123' : '')
+    }
+  }
   await p.goto(url)
   assert(await p.locator('html[data-adventure]').count(), 'Build dist with ADVENTURE_BUILD set')
   await p.locator('#browse:enabled').waitFor()
   await p.locator('#files').setInputFiles([SM64_ROM, host ? MELEE_ISO : AKANEIA_ISO || MELEE_ISO])
   await p.locator('#selection:visible, #error:visible').first().waitFor()
   assert(await p.locator('#selection').isVisible(), await p.textContent('#error'))
+  assert.equal(await p.locator('#modes, #mapChoice').count(), 0)
+  assert.match(await p.textContent('#summary'), /Free Roam/)
   await p.fill('#nickname', host ? 'JAX' : 'KIT')
   await pick(p, id, costume)
   await p.waitForFunction(() => !!window.__sm64FighterFrame || !document.querySelector('#joinError').hidden)
@@ -122,6 +133,23 @@ async function enter(url, host, id, costume) {
   await p.evaluate(() => {
     const gl = document.querySelector('#view').getContext('webgl2')
     const drawArrays = gl.drawArrays
+    // This script exercises a particular exchange between two humans.
+    // Place the crowd behind the starting camera so a CPU can't grab
+    // either player while the second browser is loading the disc.
+    const step = window.__sm64Fight
+    window.__sm64Fight = (...args) => {
+      step(...args)
+      const me = window.__sm64Pose(0)
+      const crowd = window.__sm64Crowd?.()
+      if (!me || !crowd?.leader) return
+      for (const p of crowd.players) {
+        if (p.z >= 5900) continue
+        const x = -1300 + ((p.slot % 8) - 3) * 220,
+          z = 6220 + Math.floor(p.slot / 8) * 230
+        const y = me.floorAt(x, 2000, z)
+        Object.assign(p, { x, y: y > -10000 ? y : 700, z, reset: true })
+      }
+    }
     const draw = window.__sm64FighterFrame
     let depthVertices = 0,
       drewDepth = false
@@ -197,11 +225,23 @@ try {
   await host.mouse.move(45, 45)
   await host.click('#invite')
   const invite = await host.inputValue('#address')
-  assert.equal(invite, base + '?mode=adventure&room=ACE123')
+  assert.equal(invite, base + '?mode=brawl&room=ACE123')
   await host.click('#share form button')
   const guest = await enter(invite, false, 'Fx', 2)
   await Promise.all([expectPlayer(host, 1, 'Fx', 2), expectPlayer(guest, 1, 'Pk', 1)])
   console.log('Both tabs entered the castle grounds with two fighters and a working depth pass.')
+  const crowded = await host.evaluate(() => !!window.__sm64Crowd?.())
+  if (crowded) {
+    for (const p of [host, guest]) {
+      await p.waitForFunction(() => window.__sm64Crowd()?.players.length === 30)
+      const c = await p.evaluate(() => {
+        const { humans, players, leader } = window.__sm64Crowd()
+        return [humans, leader, new Set(players.map((row) => row.name)).size]
+      })
+      assert.deepEqual(c, [2, p === host, 30])
+    }
+    console.log('Both browsers see 30 CPU seats in addition to the two players.')
+  }
   // Both spawn in reach. Test a real grab and throw before moving apart.
   await Promise.all(
     [guest, host].map((p) =>
@@ -213,7 +253,13 @@ try {
   )
   if (await host.locator('html[data-native]').count()) {
     for (const page of [guest, host]) {
-      const state = await page.evaluate(() => [window.__sm64Pose(0).motion, window.__sm64Pose(1).animation])
+      const state = await (
+        await page.waitForFunction(() => {
+          const a = window.__sm64Pose(0),
+            b = window.__sm64Pose(1)
+          return a?.motion === 14 && b && [a.motion, b.animation]
+        })
+      ).jsonValue()
       assert.equal(state[0], 14, 'Expected native wait state')
       assert.ok(Number.isInteger(state[1]), 'Missing peer animation index')
     }
@@ -310,6 +356,7 @@ try {
   await guest.keyboard.up('d')
   await host.waitForFunction((start) => Math.abs(window.__sm64Pose(1)?.x - start) > 50, start)
   await quit(guest)
+  if (crowded) await host.waitForFunction(() => window.__sm64Crowd()?.players.length === 31)
   await quit(host)
   assert.deepEqual(errors, [])
   console.log('Movement, F6 swap, synchronized hats, exit and local-only requests passed.')

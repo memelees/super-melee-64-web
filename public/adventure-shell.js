@@ -2,7 +2,7 @@
 // Only the parent supplies the checked cartridge. This shell accepts no URL inputs.
 'use strict'
 var adventureOptions = parent.__sm64Launch?.(window)
-if (!adventureOptions) throw Error('Start Adventure from the fighter picker.')
+if (!adventureOptions) throw Error('Start Free Roam from the fighter picker.')
 
 function adventureSize() {
   const scale = Math.min(devicePixelRatio, 1600 / innerWidth, 1000 / innerHeight)
@@ -26,7 +26,7 @@ var Module = {
   locateFile: (name) => new URL('engine/' + name, location.href).href,
   print: () => {},
   printErr: (text) => console.warn(text),
-  onAbort: () => adventureError('Adventure could not start. Reload the game and try again.'),
+  onAbort: () => adventureError('Free Roam could not start. Reload the game and try again.'),
   preRun: [
     () => {
       const fs = Module.FS
@@ -46,5 +46,5 @@ var Module = {
 window.addEventListener('pagehide', () => PeerNetwork.shutdown())
 const script = document.createElement('script')
 script.src = 'engine/sm64coopdx.js'
-script.onerror = () => adventureError('Adventure is unavailable. Reload the page or try Free roam.')
+script.onerror = () => adventureError('Free Roam could not load. Check your connection and reload the page.')
 document.body.append(script)

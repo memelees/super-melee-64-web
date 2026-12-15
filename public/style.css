@@ -1456,6 +1456,12 @@ body.ready #sky:before {
 #selection summary:hover {
   color: white;
 }
+#selection #roamNote {
+  margin: 10px 0 0;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.35;
+}
 #selection .toggle {
   background: #151c32;
 }

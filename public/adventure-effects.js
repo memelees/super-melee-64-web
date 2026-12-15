@@ -1,5 +1,10 @@
 import * as THREE from 'three'
+import { shortTag } from './protocol.js'
 import { itemModels } from './item-models.js'
+
+// Network players occupy slots 0–15 and their partners 16–31. Reserve
+// another 32 slots each for the crowd and its partners.
+export const crowdBase = 32
 
 // Procedural depth-tested overlays. All projectiles in the same family use
 // the same geometry. Each primitive is baked into a single colored mesh.
@@ -159,6 +164,176 @@ function bubble(color) {
   })
 }
 
+// Compact pixel letters and the red cap palette match the engine's
+// outlined default network tags. Each row is five pixels wide.
+const glyphs = {
+  A: [14, 17, 17, 31, 17, 17, 17],
+  B: [30, 17, 17, 30, 17, 17, 30],
+  C: [15, 16, 16, 16, 16, 16, 15],
+  D: [30, 17, 17, 17, 17, 17, 30],
+  E: [31, 16, 16, 30, 16, 16, 31],
+  F: [31, 16, 16, 30, 16, 16, 16],
+  G: [15, 16, 16, 19, 17, 17, 15],
+  H: [17, 17, 17, 31, 17, 17, 17],
+  I: [31, 4, 4, 4, 4, 4, 31],
+  J: [31, 2, 2, 2, 2, 18, 12],
+  K: [17, 18, 20, 24, 20, 18, 17],
+  L: [16, 16, 16, 16, 16, 16, 31],
+  M: [17, 27, 21, 21, 17, 17, 17],
+  N: [17, 25, 25, 21, 19, 19, 17],
+  O: [14, 17, 17, 17, 17, 17, 14],
+  P: [30, 17, 17, 30, 16, 16, 16],
+  Q: [14, 17, 17, 17, 21, 18, 13],
+  R: [30, 17, 17, 30, 20, 18, 17],
+  S: [15, 16, 16, 14, 1, 1, 30],
+  T: [31, 4, 4, 4, 4, 4, 4],
+  U: [17, 17, 17, 17, 17, 17, 14],
+  V: [17, 17, 17, 17, 17, 10, 4],
+  W: [17, 17, 17, 21, 21, 27, 17],
+  X: [17, 17, 10, 4, 10, 17, 17],
+  Y: [17, 17, 10, 4, 4, 4, 4],
+  Z: [31, 1, 2, 4, 8, 16, 31],
+  0: [14, 17, 19, 21, 25, 17, 14],
+  1: [4, 12, 4, 4, 4, 4, 14],
+  2: [14, 17, 1, 2, 4, 8, 31],
+  3: [30, 1, 1, 14, 1, 1, 30],
+  4: [2, 6, 10, 18, 31, 2, 2],
+  5: [31, 16, 16, 30, 1, 1, 30],
+  6: [14, 16, 16, 30, 17, 17, 14],
+  7: [31, 1, 2, 4, 8, 8, 8],
+  8: [14, 17, 17, 14, 17, 17, 14],
+  9: [14, 17, 17, 15, 1, 1, 14],
+}
+
+function tagTexture(name) {
+  const width = 6 * name.length + 1
+  const pixels = new Uint8Array(width * 9 * 4)
+  const outline = [63, 31, 31, 255],
+    text = [254, 127, 127, 255]
+  for (let n = 0; n < name.length; n++) {
+    const rows = glyphs[name[n]]
+    for (let y = 0; y < 7; y++)
+      for (let x = 0; x < 5; x++) {
+        if (!(rows[y] & (16 >> x))) continue
+        const i = (7 - y) * width + 6 * n + x + 1
+        for (const j of [i - 1, i + 1, i - width, i + width])
+          if (!pixels[j * 4 + 3]) pixels.set(outline, j * 4)
+        pixels.set(text, i * 4)
+      }
+  }
+  const texture = new THREE.DataTexture(pixels, width, 9)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.needsUpdate = true
+  return texture
+}
+
+function crowdMarkers(scene) {
+  const slots = new Map()
+  const candidates = [],
+    shown = []
+  const point = new THREE.Vector3(),
+    size = new THREE.Vector3()
+  const plane = new THREE.PlaneGeometry(1, 1)
+  const gradient = new Uint8Array(32 * 32 * 4)
+  for (let y = 0; y < 32; y++)
+    for (let x = 0; x < 32; x++) {
+      const distance = Math.hypot(x - 15.5, y - 15.5) / 16
+      gradient[(x + 32 * y) * 4 + 3] = 255 * (1 - THREE.MathUtils.smoothstep(distance, 0.35, 1))
+    }
+  const shadowMap = new THREE.DataTexture(gradient, 32, 32)
+  shadowMap.magFilter = shadowMap.minFilter = THREE.LinearFilter
+  shadowMap.needsUpdate = true
+
+  function hide() {
+    candidates.length = shown.length = 0
+    for (const { tag, shadow } of slots.values()) tag.visible = shadow.visible = false
+  }
+  function draw(crowd, players, view, camera) {
+    const projection = camera.projectionMatrix
+    for (const p of crowd.players) {
+      const actor = players.get(crowdBase + p.slot)
+      if (!actor?.root.visible) continue
+      let entry = slots.get(p.slot)
+      if (!entry) {
+        const tag = new THREE.Sprite(
+          new THREE.SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false }),
+        )
+        const shadow = new THREE.Mesh(
+          plane,
+          new THREE.MeshBasicMaterial({
+            map: shadowMap,
+            transparent: true,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+          }),
+        )
+        tag.visible = shadow.visible = false
+        shadow.matrixAutoUpdate = false
+        scene.add(shadow, tag)
+        entry = { tag, shadow }
+        slots.set(p.slot, entry)
+      }
+      const { tag, shadow } = entry
+      const ratio = actor.ratio
+      const height = p.y - p.floorY
+      if (Number.isFinite(height) && height >= -20 && height < 1200) {
+        const width = 132 * ratio * (1 - 0.4 * THREE.MathUtils.smoothstep(height, 0, 1200))
+        size.set(width, width, 1)
+        shadow.matrix
+          .makeRotationX(-Math.PI / 2)
+          .setPosition(p.x, p.floorY + 2, p.z)
+          .premultiply(view)
+          .scale(size)
+        shadow.matrixWorldNeedsUpdate = true
+        shadow.material.opacity = actor.opacity * 0.54 * (1 - THREE.MathUtils.smoothstep(height, 150, 1200))
+        shadow.visible = true
+      }
+      // The same depth mask as the fighter hides the text behind walls.
+      // Keep nearby tags readable when several fighters crowd together.
+      tag.position.set(p.x, p.y + 100 + 135 * ratio, p.z).applyMatrix4(view)
+      const depth = -tag.position.z
+      if (depth < 140 || depth > 2400) continue
+      if (entry.name !== p.name) {
+        const name = shortTag(p.name)
+        tag.material.map?.dispose()
+        tag.material.map = tagTexture(name)
+        tag.material.needsUpdate = true
+        tag.scale.set((6 * name.length + 1) * 3.3, 34, 1)
+        entry.name = p.name
+      }
+      point.copy(tag.position).applyMatrix4(projection)
+      if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) continue
+      tag.material.opacity = actor.opacity * (1 - THREE.MathUtils.smoothstep(depth, 1800, 2400))
+      entry.x = point.x
+      entry.y = point.y
+      entry.w = (Math.abs(tag.scale.x * projection.elements[0]) / depth) * 0.54
+      entry.h = (Math.abs(tag.scale.y * projection.elements[5]) / depth) * 0.6
+      candidates.push(entry)
+    }
+    candidates.sort((a, b) => b.tag.position.z - a.tag.position.z)
+    for (const item of candidates) {
+      if (shown.some((q) => Math.abs(q.x - item.x) < q.w + item.w && Math.abs(q.y - item.y) < q.h + item.h))
+        continue
+      item.tag.visible = true
+      shown.push(item)
+    }
+  }
+  function dispose() {
+    for (const { tag, shadow } of slots.values()) {
+      tag.removeFromParent()
+      tag.material.map?.dispose()
+      tag.material.dispose()
+      shadow.removeFromParent()
+      shadow.material.dispose()
+    }
+    shadowMap.dispose()
+    plane.dispose()
+    slots.clear()
+  }
+  return { draw, hide, dispose }
+}
+
 export function makeAdventureEffects(scene, cache, world) {
   const models = itemModels(scene, cache, world)
   const units = world?.units ?? 10
@@ -219,18 +394,32 @@ export function makeAdventureEffects(scene, cache, world) {
     if (kind === 'boomerang') mesh.rotateY(tick * 0.65)
     else if (colors[kind] && kind !== 'sword') mesh.rotateZ(tick * 0.19)
   }
-  function draw(players, tick) {
+  const bounds = new THREE.Sphere()
+  let markers
+  function draw(players, tick, crowd, camera, frustum) {
     begin()
+    markers?.hide()
     const view = window.__sm64Camera
-    if (!view || view.length !== 16 || typeof window.__sm64Effects !== 'function') return
+    if (!view || view.length !== 16) return
     matrix.fromArray(view)
+    if (crowd) {
+      markers ??= crowdMarkers(scene)
+      markers.draw(crowd, players, matrix, camera)
+    }
     for (let slot = 0; slot < 16; slot++) {
-      const effects = window.__sm64Effects(slot)
+      const effects = window.__sm64Effects?.(slot)
       if (!effects) continue
       for (const effect of effects) {
         if (count >= 128) return
         add(effect, tick, players.get(slot)?.root.matrix)
       }
+    }
+    for (const effect of crowd?.items || []) {
+      const actor = players.get(crowdBase + effect.owner)
+      if (effect.held && !actor?.root.visible) continue
+      bounds.center.copy(effect)
+      bounds.radius = Math.max(effect.radius || 0, 250 * Math.max(1, ...(effect.scale || [])))
+      if (frustum.intersectsSphere(bounds)) add(effect, tick, actor?.root.matrix)
     }
   }
   return {
@@ -240,6 +429,7 @@ export function makeAdventureEffects(scene, cache, world) {
     draw,
     local: (effect) => models.draw(effect, cameraSpace),
     dispose() {
+      markers?.dispose()
       models.dispose()
       for (const mesh of pool) mesh.removeFromParent()
       sphere.dispose()

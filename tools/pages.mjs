@@ -10,6 +10,7 @@ const files = [
   'akaneia',
   'adventure',
   'adventure-actors',
+  'crowd',
   'adventure-net',
   'adventure-shell',
   'aim',
@@ -110,7 +111,12 @@ if (melee) {
   if (!adventure) await mkdir(to + 'engine')
   const code = await readFile(melee + '/battle.js', 'utf8')
   const wasm = await readFile(melee + '/battle.wasm')
-  if (!code.includes('_battleStep') || !code.includes('_worldStep') || !WebAssembly.validate(wasm))
+  if (
+    !code.includes('_battleStep') ||
+    !code.includes('_worldStep') ||
+    (adventure && !code.includes('_campaignInit')) ||
+    !WebAssembly.validate(wasm)
+  )
     throw Error('Rebuild Melee with native world support')
   await writeFile(to + 'engine/battle.js', code + '\nexport default MeleeRuntime\n')
   await writeFile(to + 'engine/battle.wasm', wasm)

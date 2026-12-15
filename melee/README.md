@@ -1,6 +1,6 @@
 # Native Melee in the browser
 
-Adventure runs two WebAssembly modules. CoopDX is the world host. A headless Melee match runs the local fighter, including the original action callbacks, collision volumes, movement, items and Akaneia extensions. It also creates native actors for up to 15 other players. Both modules start from the files selected on this device. Use trusted game images. The local Akaneia runtime interprets fighter modules from the patched disc inside WebAssembly.
+Free Roam runs two WebAssembly modules. CoopDX is the world host. A headless Melee match runs the local fighter, including the original action callbacks, collision volumes, movement, items and Akaneia extensions. It also creates native actors for up to 15 other players. Both modules start from the files selected on this device. Use trusted game images. The local Akaneia runtime interprets fighter modules from the patched disc inside WebAssembly.
 
 ## Build
 
@@ -16,7 +16,13 @@ npm run build
 
 No game images are inputs to compilation. [Source and build scripts](https://github.com/memelees/super-melee-64-web/tree/main/melee) use [Melee-PC 0cc24fe](https://github.com/999sian/melee-pc/tree/0cc24fee6b8e7dd7a9233daa126829d374fe1f40) and [Smash Royale 5dd75da](https://github.com/memelees/smash-royale/tree/5dd75da6c3d660e9b882f6ec1e631b0572b2d99b). For an offline build set `ROYALE_REPO` and `MELEE_REPO` to the absolute paths of repositories containing these commits. The builder exports the pinned trees, verifies the capacity patch, generates typed WebAssembly call adapters, and links the simulation. The build checks every reference at link time. The [deployment history](https://github.com/memelees/super-melee-64-web/actions) identifies the browser project commit for each release.
 
-## Free Roam and Battle Royale
+## Free Roam campaign
+
+Each browser runs one 32-seat fighter scene. Slot zero uses the existing Super Melee 64 traversal and multiplayer bridge. Human collision proxies share slots 4 through 18 with the CPU pool. The native bridge removes a CPU when a proxy takes its slot and frees the slot when the player leaves. Level 9 CPUs run in the same scene as the local player. The course supplies terrain, walls and the player's origin each tick.
+
+The host groups people by level, area and act. The first occupied connection slot in each group runs the CPU controllers. Other browsers replay those inputs and use the group's reported poses, damage, partner state and item transforms. The group uses a separate message type on the existing room connection. Each browser predicts local contacts. Latency, script pauses, course changes or a change of controller can cause visible corrections, particularly during grabs. CPUs fight in the current area and do not collect progression items.
+
+## Standalone map test harness
 
 Each map room has one authoritative WebAssembly instance. The host worker initializes a 32-player scene with the local disc archives. The exported `worldBuffer` and `worldStep` interfaces provide one row of 32 floats per player in each direction. A simulation tick advances the native scheduler once for the whole room. The fighter and item models on each client use the reported native animation frames. CPU fighters and human players share the same action and collision callbacks. CPU slots use the native level-9 controller. A partner occupies the same player slot as its leader.
 
@@ -24,7 +30,7 @@ The worker samples the ROM collision mesh under each native collision query. It 
 
 `public/wire.js` sends 20 snapshots per second with bounded actor, item, event and coin records. The format omits zero bytes when that shortens the message. Peers supply camera-relative controller input. No game archives or WebAssembly memory are transmitted. The host's upload bandwidth and the players' latency affect the match. Host migration recreates the scene from visible state, so temporary actions, item uses and in-flight projectiles may change.
 
-## How the Adventure bridge works
+## How the campaign bridge works
 
 - `hook.py` hands the game loop to the browser after match startup. `headless.c` requests the ordinary fighter, warms up the match and advances its scene callback and object scheduler twice per 30 Hz world update. It uses the desktop spatial input mode, 1.25× movement setting and normal gravity.
 - `port/` supplies deterministic time, memory, deferred DVD reads, DMA and matrix math. `platform.js` handles unused desktop services such as graphics, memory cards, audio output and netplay. The browser handles those tasks separately.

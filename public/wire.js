@@ -245,8 +245,8 @@ function readActor(v, i) {
 const axes = ['x', 'y', 'z'],
   velocities = ['vx', 'vy', 'vz']
 const angle = Math.PI / 32768
-const itemBytes = 56
-function writeItem(v, i, e) {
+export const itemBytes = 56
+export function writeItem(v, i, e) {
   v.setUint16(i, e.itemKind, true)
   v.setUint16(i + 2, e.serial, true)
   for (let j = 0; j < 3; j++) {
@@ -263,7 +263,7 @@ function writeItem(v, i, e) {
   v.setUint16(i + 52, (e.motion & 1023) | (e.held ? 1024 : 0) | (e.drop ? 2048 : 0), true)
   v.setInt8(i + 54, e.owner ?? -1)
 }
-function readItem(v, i) {
+export function readItem(v, i) {
   const itemKind = v.getUint16(i, true),
     bits = v.getUint16(i + 52, true)
   const e = {

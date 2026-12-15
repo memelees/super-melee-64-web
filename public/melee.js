@@ -1,11 +1,14 @@
 import { fightingData } from './subactions.js'
 import { fighterControls, sound } from './controls.js'
+import { campaignCrowd } from './crowd.js'
 import { makeDuel } from './duel.js'
 import { controller } from './fighter-step.js'
 import { article } from './articles.js'
 
 export function adventureCombat(factories, cache, damage, identity, transform, battle) {
   let fighter, current, costume, scene
+  const crowd = campaignCrowd(!!factories.Sn)
+  window.__sm64Crowd = () => (scene?.crowd && !scene.networkFailed ? crowd.crowd : null)
   const duel = makeDuel(factories, cache)
   const local = (slot) => (slot ? duel.remote(slot) : current?.state)
   window.__sm64Effects = (slot) => local(slot)?.effects || []
@@ -27,7 +30,10 @@ export function adventureCombat(factories, cache, damage, identity, transform, b
         previous?.swapped &&
         previous.motion != null &&
         ((previous.id === 'Zd' && fighter === 'Sk') || (previous.id === 'Sk' && fighter === 'Zd'))
-      if (!transformed) scene = battle?.(fighter)
+      if (!transformed) {
+        scene = battle?.(fighter, true)
+        if (scene?._campaignInit) crowd.attach(scene)
+      }
       current = controller(
         fighter,
         factories[fighter],
@@ -47,14 +53,16 @@ export function adventureCombat(factories, cache, damage, identity, transform, b
           const remote = duel.remote(slot)
           if (remote) others.push({ ...remote, slot })
         }
+        for (const p of window.__sm64Crowd()?.players || []) others.push(p)
         const enemy = nearest?.(current.state.yaw)
         if (enemy) others.push(enemy)
         return others
       }
-      current.state.track = (target) => (target?.slot ? duel.remote(target.slot) : target)
+      current.state.track = (target) => (target?.slot && !target.choice ? duel.remote(target.slot) : target)
       current.state.item = (kind, charge) =>
         article(cache.get('Pl' + fighter + '.dat'), fighter, kind, charge)
     }
+    if (scene?.crowd) crowd.course(view, document.getElementById('adventure')?.contentWindow?.PeerNetwork)
     current.state.blocked = blocked
     current.state.floorAt = floorAt
     current.update(view, fighterControls, duel, strike)
@@ -67,6 +75,8 @@ export function adventureCombat(factories, cache, damage, identity, transform, b
   }
   return {
     dispose() {
+      crowd.dispose()
+      delete window.__sm64Crowd
       duel.dispose()
       delete window.__sm64Fight
       delete window.__sm64Effects

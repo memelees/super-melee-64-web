@@ -110,7 +110,14 @@ void pc_log_line(const char *fmt, ...) {
     va_end(v);
     fputc(10, stderr);
 }
-static int world_count, world_ready;
+static int world_count, world_ready, campaign_mode;
+static Vec3 campaign_origin, campaign_offset;
+static float campaign_net_percent[32];
+static void worldRemove(int slot);
+static int campaignReserved(int slot);
+static int campaignArticle(Item *it, unsigned index, unsigned serial);
+static void campaignBefore(Vec3 start, int warp);
+static void campaignAfter(void);
 static float world_data[32][32];
 #include "world-pads.inc.c"
 int m3d_lab_count(void) { return world_count ? world_count : 1; }
@@ -121,15 +128,17 @@ float browser_floor_y = 26;
 int m3d_lab_spawn(int slot, void *p) {
     m3d_SpawnPoint(slot, p);
     *(Vec3 *)p = (Vec3){-132.8f, browser_floor_y + 10, 511.4f};
-    if (world_count)
+    if (world_count && !campaign_mode)
         *(Vec3 *)p = (Vec3){(slot % 8 - 3.5f) * 60, 10, (slot / 8 - 1.5f) * 60};
     return 1;
 }
-float m3d_RoomInputYaw(int slot, float fallback) { return world_count ? worldPadYaw(slot) : cam; }
+float m3d_RoomInputYaw(int slot, float fallback) {
+    return world_count && !(campaign_mode && !slot) ? worldPadYaw(slot) : cam;
+}
 void m3d_lab_setup(StartMeleeData *s) {
     for (int i = 0; i < GM_MAX_PLAYERS; i++)
         s->players[i].slot_type = Gm_PKind_NA;
-    if (world_count) {
+    if (world_count && !campaign_mode) {
         for (int i = 0; i < world_count; ++i) {
             PlayerInitData *p = &s->players[i];
             // No CPU actions or articles before placement on the map.
@@ -150,13 +159,13 @@ void m3d_lab_setup(StartMeleeData *s) {
     s->players[0].color = outfit;
     // Damage digit shake shares the fighter RNG. Keep the native status
     // callbacks running even though the browser draws the percentages.
-    s->rules.x2_6 = 1;
+    s->rules.x2_6 = !campaign_mode;
     fprintf(stderr, "Battle setup %d costume %d stage %d\n", who, outfit, s->rules.stkind);
 }
 void m3d_lab_tick(void) { ticks++; }
 void m3d_lab_pad(void) {
     if (world_count) worldApplyPads();
-    else HSD_PadGameStatus[0] = pad;
+    if (!world_count || campaign_mode) HSD_PadGameStatus[0] = pad;
 }
 // The original match loop keeps a global scene and an on-frame callback.
 // Keep both and unwind the one-time startup stack. Each host tick invokes
@@ -305,7 +314,7 @@ static void combat(float *a, Vec3 p, Fighter *fp) {
         unsigned id;
         float lx, lz;
         Item *item = browser_item(n, &id, &lx, &lz);
-        if (!item)
+        if (!item || (campaign_mode && campaignArticle(item, n, id)))
             continue;
         float *t = NULL;
         if (a[30] < 8) {
@@ -390,7 +399,7 @@ static void alignCourse(float *a, HSD_GObj *obj) {
         unsigned id;
         float lx, lz;
         Item *it = browser_item(i, &id, &lx, &lz);
-        if (!it)
+        if (!it || (campaign_mode && campaignArticle(it, i, id)))
             continue;
         for (int j = 0; j < 4; j++)
             translateHit(&it->x5D4_hitboxes[j].hit, d);
@@ -460,6 +469,12 @@ void battleStep(float *a) {
     if (!a[0] && !smb_native_grab_remote_controlled(fp))
         alignCourse(a, obj);
     Vec3 start = fp->cur_pos;
+    if (campaign_mode) {
+        campaignBefore(start, a[0] != 0);
+        // Refresh the brief arrival window only while the host requests it.
+        // Respect longer native invulnerability from a move or pickup.
+        if (world_data[0][13] && fp->x1990 < 2) ftColl_8007B760(obj, 2);
+    }
     fp->dmg.x1830_percent = a[12];
     environmentBefore(a, fp);
     smb_native_grab_before_tick();
@@ -487,6 +502,7 @@ void battleStep(float *a) {
     a[31] = lz * fp->facing_dir;
     combat(a, start, fp);
     environmentAfter();
+    if (campaign_mode) campaignAfter();
     if (smb_native_grab_remote_controlled(fp)) a[15] += 8;
     if (fp->victim_gobj) a[15] += 16;
 }

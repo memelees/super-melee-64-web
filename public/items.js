@@ -101,12 +101,12 @@ const labels = {
 const modelType = (id, visuals) => visuals[id] || labels[id] || 'article'
 export const itemVisual = (id) => modelType(id, visuals)
 
-export function readItems(instance, m, hidden, x, y, z, visuals = {}, world = false) {
-  const ptr = instance._battleItems()
+export function readItems(instance, m, hidden, x, y, z, visuals = {}, world = false, crowd = false) {
+  const ptr = crowd ? instance._campaignItems() : instance._battleItems()
   if (!ptr || ptr % 4) return
   const limit = world ? 64 : 8
-  const units = world ? 0.1 : 10
-  const speed = world ? 6 : 1
+  const units = world && !crowd ? 0.1 : 10
+  const speed = world && !crowd ? 6 : 1
   const list = instance.HEAPF32.subarray(ptr >>> 2, (ptr >>> 2) + 8 + 20 * limit)
   m.canCollect = !!list[1]
   m.heldItem = list[2]
@@ -137,7 +137,7 @@ export function readItems(instance, m, hidden, x, y, z, visuals = {}, world = fa
       vx: speed * list[i + 17],
       vy: speed * list[i + 18],
       vz: speed * list[i + 19],
-      radius: world ? 0.2 : Math.max(8, Math.min(255, (m.itemRadii?.[slot] || 2) * 10)),
+      radius: crowd ? 20 : world ? 0.2 : Math.max(8, Math.min(255, (m.itemRadii?.[slot] || 2) * 10)),
     }
     if ([fx.x, fx.y, fx.z].every(visible)) m.nativeEffects.push(fx)
   }

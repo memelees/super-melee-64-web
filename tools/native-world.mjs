@@ -236,6 +236,12 @@ try {
     'request',
     guard((r) => assert(r.method() === 'GET' && r.url().startsWith(base), 'Unexpected network request')),
   )
+  // Exercise the standalone map fallback while still serving the native fighter engine.
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') document.documentElement.removeAttribute('data-adventure')
+    })
+  })
   const connected = page.waitForEvent('websocket')
   await page.goto(base, { waitUntil: 'networkidle' })
   const socket = await connected

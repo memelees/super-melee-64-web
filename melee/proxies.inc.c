@@ -68,5 +68,10 @@ static int web_proxy(unsigned seat, int character, int costume, const SmbFighter
     HSD_GObj *local = Player_GetEntity(0);
     if (!local)
         return -3;
+    if (campaign_mode && !remote_active[seat]) {
+        worldRemove(seat);
+        world_data[seat][0] = 0;
+        campaign_net_percent[seat] = 0;
+    }
     return smb_native_remote_apply(seat, &remote, !((Fighter *)local->user_data)->team);
 }

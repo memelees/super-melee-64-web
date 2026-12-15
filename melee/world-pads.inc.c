@@ -23,7 +23,7 @@ static void worldPreparePads(void) {
         unsigned last_button = p->button;
         *p = (HSD_PadStatus){0};
         world_yaw[slot] = isfinite(row[6]) ? row[6] : 0;
-        if (!row[0])
+        if (!row[0] || (campaign_mode && campaignReserved(slot)))
             continue;
 
         Gm_PKind type = row[2] ? Gm_PKind_Cpu : Gm_PKind_Human;
@@ -34,7 +34,7 @@ static void worldPreparePads(void) {
             memset(ftCo_ucf_raw_x[slot], 0, sizeof(ftCo_ucf_raw_x[slot]));
             last_button = 0;
         }
-        if (type == Gm_PKind_Cpu)
+        if (type == Gm_PKind_Cpu || campaign_mode)
             continue;
 
         // Use the same GameCube buttons, spatial sticks and vertical

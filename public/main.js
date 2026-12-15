@@ -78,13 +78,8 @@ let rom,
   damage,
   menuArt,
   solo = false,
-  mode =
-    params.get('mode') === 'royale'
-      ? 'royale'
-      : hasAdventure && (params.get('mode') === 'adventure' || (!params.has('map') && !params.has('mode')))
-        ? 'adventure'
-        : 'brawl',
-  map = Object.hasOwn(MAPS, params.get('map')) ? params.get('map') : 'castle',
+  mode = hasAdventure ? 'adventure' : params.get('mode') === 'royale' ? 'royale' : 'brawl',
+  map = !hasAdventure && Object.hasOwn(MAPS, params.get('map')) ? params.get('map') : 'castle',
   expanded = false,
   fighters = roster,
   terrain = null,
@@ -92,8 +87,19 @@ let rom,
   worker = null
 const worlds = new Map(),
   stars = new Set()
-document.querySelector('[data-mode=adventure]').hidden = !hasAdventure
-$('mapChoice').value = map
+// Old map and mode links now enter the same campaign, preserving room codes and saves.
+if (hasAdventure) {
+  $('modes').remove()
+  $('mapChoice').remove()
+  if (params.has('map') || params.has('mode')) {
+    params.delete('map')
+    params.set('mode', 'brawl')
+    history.replaceState(history.state, '', '?' + params + location.hash)
+  }
+} else {
+  $('modes').hidden = false
+  $('mapChoice').value = map
+}
 function openWorld() {
   if (!worlds.has(map)) {
     const floor = map === 'arena' ? null : makeTerrain(rom, map)
@@ -114,7 +120,7 @@ const faces = {},
   factories = {}
 let song,
   ws,
-  online = false,
+  online = hasAdventure,
   me = null,
   state = null,
   joining = false,
@@ -432,7 +438,7 @@ function refresh() {
   $('roomType').querySelector('[value=solo]').hidden = !soloAllowed
   if (!soloAllowed && $('roomType').value === 'solo') $('roomType').value = 'public'
   const type = $('roomType').value
-  $('mapChoice').hidden = story
+  $('roamNote').hidden = !story || !battle
   $('adventureGuide').hidden = !story
   $('battleGuide').hidden = story
   $('worldItems').hidden = !battle || map === 'arena'
@@ -451,7 +457,7 @@ function refresh() {
   text(
     $('summary'),
     story
-      ? (stars ? '★ ' + stars + ' · ' : '') + (type === 'solo' ? 'Solo' : 'Co-op') + ' · ' + where
+      ? (stars ? '★ ' + stars + ' · ' : '') + 'Free Roam · ' + where
       : MAPS[map] + ' · ' + where,
   )
   for (const b of document.querySelectorAll('[data-mode]'))
@@ -459,7 +465,9 @@ function refresh() {
   text(
     $('rules'),
     story
-      ? 'Explore all 15 courses together. The host saves your stars and keys in this browser.'
+      ? type === 'solo'
+        ? 'Explore all 15 courses. Your stars and keys are saved in this browser.'
+        : 'Up to 16 players can explore all 15 courses together. Stars and keys are saved in the host’s browser.'
       : royale
         ? 'Stay inside the ring. Last fighter standing wins.'
         : map === 'arena'
@@ -469,7 +477,7 @@ function refresh() {
   $('play').disabled = !online || !ready || joining
   $('play').lastChild.textContent = switching
     ? story
-      ? 'Return to adventure'
+      ? 'Resume Free Roam'
       : 'Ready to fight'
     : joining
       ? 'Joining…'
@@ -481,8 +489,8 @@ function refresh() {
             ? 'Join room'
             : story
               ? stars
-                ? 'Continue adventure'
-                : 'Start adventure'
+                ? 'Continue Free Roam'
+                : 'Start Free Roam'
               : 'Ready to fight'
   $('status').parentNode.classList.toggle('off', !online)
   if (!online) text($('status'), 'Reconnecting…')
@@ -490,10 +498,11 @@ function refresh() {
   else if (solo) text($('status'), 'Offline')
   else text($('status'), (room || 'Open lobby') + ' · ' + (ping ? ping + ' ms' : 'Live'))
 }
-$('mapChoice').onchange = () => {
-  map = $('mapChoice').value
-  refresh()
-}
+if (!hasAdventure)
+  $('mapChoice').onchange = () => {
+    map = $('mapChoice').value
+    refresh()
+  }
 $('code').oninput = refresh
 $('roomType').onchange = () => {
   refresh()
@@ -572,7 +581,7 @@ $('play').onclick = () => {
         toast,
       })
     } catch (error) {
-      fail('Adventure could not start. ' + error.message)
+      fail('Free Roam could not start. ' + error.message)
     }
     return
   }
@@ -596,7 +605,7 @@ $('help').onclick = () => {
 $('invite').onclick = () => {
   release()
   const url = new URL('./', location.href)
-  url.searchParams.set('mode', mode)
+  url.searchParams.set('mode', adventure ? 'brawl' : mode)
   if (!adventure) url.searchParams.set('map', map)
   if (room) url.searchParams.set('room', room)
   $('address').value = url.href
@@ -620,7 +629,7 @@ $('copy').onclick = async () => {
     }
   }
   $('share').close()
-  toast('Match link copied')
+  toast('Room link copied')
 }
 function togglePicker(show, confirmed = false) {
   if (!me || mode === 'royale' || (adventure && !adventure.ready)) return
@@ -814,7 +823,6 @@ function connect() {
     }
   }
 }
-setInterval(() => send({ t: 'ping', at: performance.now() }), 2500)
 function hud(data, mine) {
   const royale = data.mode === 'royale'
   door = royale ? null : nearDoor(map, mine)
@@ -997,7 +1005,12 @@ function frame(now) {
   } else if (!adventure || switching) menu.draw(now / 1000)
   requestAnimationFrame(frame)
 }
-connect()
+// The full game connects through its own room transport when play starts.
+if (hasAdventure) refresh()
+else {
+  connect()
+  setInterval(() => send({ t: 'ping', at: performance.now() }), 2500)
+}
 restore()
 requestAnimationFrame(frame)
 if (params.has('localOnly')) toast('Wi-Fi hosting was blocked. Playing locally on this Mac.')

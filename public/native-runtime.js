@@ -92,7 +92,7 @@ export async function loadBattle(disc) {
   const expanded = disc.cache.has('MxDt.dat') ? mount(disc.cache, true) : null
   // The game is synchronous once its local archives and module are ready.
   // Release the old scene when a new character is selected.
-  return (fighter) => {
+  return (fighter, campaign = false) => {
     const world = fighter === 'world'
     const who = world ? 0 : characterId(fighter)
     if (who < 0 || (who > 25 && !expanded)) return null
@@ -119,7 +119,12 @@ export async function loadBattle(disc) {
         for (const name of ['MxDt.dat', ...'Wf Dd Lz Lc Sn De Ts'.split(' ').map((id) => 'Pl' + id + '.dat')])
           module.FS.writeFile('/aka/' + name, disc.cache.get(name))
       }
-      if (started && (world || module._battleInit(who, 0))) return module
+      if (
+        started &&
+        (world ||
+          (campaign && module._campaignInit ? module._campaignInit(who, 0) : module._battleInit(who, 0)))
+      )
+        return module
     } catch (e) {
       console.warn('Native fighter unavailable', fighter, e)
     }

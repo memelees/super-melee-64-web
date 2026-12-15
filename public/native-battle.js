@@ -8,7 +8,9 @@ import { POSE as P } from './moves.js'
 
 // Player_SetPlayerCharacter takes an external ID, while Fighter.kind uses
 // an internal ID. Both differ from the character-select menu's row order.
-export const forms = 'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp Nn Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe'.split(' ')
+export const forms = 'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp Nn Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe'.split(
+  ' ',
+)
 const characters = 'Ca Dk Fx Gw Kb Kp Lk Lg Mr Ms Mt Ns Pe Pk Pp Pr Ss Ys Zd Sk Fc Cl Dr Fe Pc Gn'.split(' ')
 const added = 'Wf Dd Lz Lc Sn De Ts'.split(' ')
 for (const [i, name] of added.entries()) {
@@ -170,7 +172,9 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
           base,
         )
         environment(instance, view, c, sub, dy)
+        instance.crowd?.before(m, view, sub, dx, dy, dz, c)
         instance._battleStep(ptr)
+        instance.crowd?.after(m, sub)
         environmentAfter(instance, view, c, sub)
         // A step can grow Wasm memory, invalidating every previous view.
         const state = instance.HEAPF32.subarray(base, base + 256)
@@ -184,6 +188,7 @@ export function nativeBattle(instance, id, factory, serial, play, costume = 0) {
       }
     } catch (error) {
       disabled = true
+      if (instance.crowd) instance.networkFailed = true
       // A native special or roll has no matching browser move script.
       // Re-enter a free action before the fallback processes this input.
       m.motion = undefined

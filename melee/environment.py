@@ -48,9 +48,9 @@ assert text.count(">=19") == 3 and text.count("seat<19") == 1
 text = text.replace(">=19", ">=(world_ready ? GM_MAX_PLAYERS : 19)")
 text = text.replace("seat<19", "seat<(world_ready ? GM_MAX_PLAYERS : 19)")
 text = replace_once(text, "    unsigned buttons=host_environment.buttons;", """
-    if (world_ready) {
+    if (world_ready && (!campaign_mode || fp->player_idx)) {
         const float *row = world_data[fp->player_idx];
-        if (row[2] || fp->is_sub_fighter) {
+        if (campaign_mode || row[2] || fp->is_sub_fighter) {
             *depth = fp->input.lstick[0].y > .3f ? 1 : fp->input.lstick[0].y < -.3f ? -1 : 0;
             *along = fp->input.lstick[0].x * .8f;
             return fminf(1, fabsf(fp->input.lstick[0].x));

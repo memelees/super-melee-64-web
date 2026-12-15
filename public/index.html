@@ -76,13 +76,14 @@
     <div id="costumes" role="group" aria-labelledby="costumeLabel"></div>
     <div id="choices">
     <label class="name">Tag<input id="nickname" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ACE"><span class="tagNote">3–4 characters</span></label>
-    <div class="toggle" id="modes"><button data-mode="adventure" hidden>Adventure</button><button data-mode="brawl">Free roam</button><button data-mode="royale">Battle royale</button></div>
+    <p id="roamNote" hidden>32 fighters · Level 9 CPUs fill open slots</p>
+    <div class="toggle" id="modes" hidden><button data-mode="brawl">Free Roam</button><button data-mode="royale">Battle royale</button></div>
     <details id="options">
       <summary id="summary"></summary>
       <select id="mapChoice" aria-label="Location"><option value="castle">Castle Grounds</option><option value="lobby">Castle Lobby</option><option value="bob">Bob-omb Battlefield</option><option value="whomp">Whomp's Fortress</option><option value="arena">Castle Arena</option></select>
 
       <p id="rules"></p>
-      <div class="roomRow"><select aria-label="Match type" id="roomType"><option value="public">Everyone</option><option value="new">Create a room</option><option value="code">Join by code</option><option value="solo" hidden>Offline</option></select><input aria-label="Room code" id="code" placeholder="Code" maxlength="6" hidden></div>
+      <div class="roomRow"><select aria-label="Room type" id="roomType"><option value="public">Everyone</option><option value="new">Create a room</option><option value="code">Join by code</option><option value="solo" hidden>Offline</option></select><input aria-label="Room code" id="code" placeholder="Code" maxlength="6" hidden></div>
     </details>
     </div>
     <button class="primary" id="play"><svg><use href="#go"/></svg>Play</button>
@@ -105,7 +106,7 @@
   <button data-btn="down">Down</button><button data-btn="grab">Grab</button><button data-btn="special">Special</button>
   <button data-btn="dodge">Dodge</button><button data-btn="attack">Hit</button></div></div>
 </div>
-<div id="loading" hidden role="status"><strong>Adventure</strong><span>Loading…</span></div>
+<div id="loading" hidden role="status"><strong>Free Roam</strong><span>Loading…</span></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="guide" class="panel">
   <h1>How to play</h1>
@@ -158,7 +159,7 @@
 </dialog>
 <dialog id="share" class="panel">
   <h1>Invite friends</h1>
-  <p id="shareText"></p><input id="address" readonly aria-label="Match link">
+  <p id="shareText"></p><input id="address" readonly aria-label="Room link">
   <button id="copy" class="primary">Copy link</button><form method="dialog"><button>Close</button></form>
 </dialog>
 <script type="module" src="main.js"></script>

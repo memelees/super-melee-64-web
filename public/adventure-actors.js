@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { makeCopyModel } from './fighter.js'
 import { POSE, renderPose } from './moves.js'
-import { makeAdventureEffects } from './adventure-effects.js'
+import { crowdBase, makeAdventureEffects } from './adventure-effects.js'
 
 // Layout of AdventureView in engine/fighters.inc.c. The iframe calls us
 // synchronously from its interpolation pass so the two canvases stay in step.
@@ -27,6 +27,7 @@ const clips = [
 ]
 const fallback = { Sk: 'Zd', Wf: 'Fx', Sn: 'Fc', Ts: 'Pk', Dd: 'Dk', Lz: 'Kp', Lc: 'Ns', De: 'Kb' }
 const scale = 10 // SM64 units per native Melee unit.
+const nativePoses = { ...POSE, attack: POSE.jab }
 
 // The two contexts cannot share a depth buffer. The engine already clips
 // and transforms each opaque triangle on the CPU. Replay its positions in
@@ -250,6 +251,10 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
     disposed = false
   const size = new THREE.Vector3()
   const orbit = new THREE.Matrix4()
+  const cameraView = new THREE.Matrix4()
+  const projection = new THREE.Matrix4()
+  const frustum = new THREE.Frustum()
+  const bounds = new THREE.Sphere()
   const offset = new THREE.Vector3()
   const origin = new THREE.Vector3()
 
@@ -299,8 +304,8 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
       .add(origin)
   }
 
-  function drawPartner(actor, slot, p, opacity, metal, tick) {
-    const second = instance(slot + 16, 'Nn', actor.color)
+  function drawPartner(actor, partnerSlot, p, opacity, metal, tick) {
+    const second = instance(partnerSlot, 'Nn', actor.color)
     second.lastSeen = tick
     const matrix = second.root.matrix
     matrix.makeRotationY(p.yaw).premultiply(orbit).scale(size)
@@ -311,6 +316,57 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
     second.shield.visible = p.shield
     second.model.pose(p.animation >= 0 ? renderPose(p) : p.shield ? POSE.shield : POSE.idle, p.frame, 0)
     fade(second, opacity * near, metal)
+  }
+
+  // The engine supplies camera-relative matrices for network players. The
+  // extra fighters have absolute SM64 positions, so compose the same matrix
+  // with Lakitu's interpolated view, preserving projection and level depth.
+  function drawCrowd(crowd, tick, fadeAmount) {
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, cameraView))
+    for (const p of crowd.players) {
+      if (!p.alive || !Number.isInteger(p.slot) || p.slot < 1 || p.slot > 31) continue
+      const ratio = p.itemScale >= 0.35 && p.itemScale <= 3 ? p.itemScale : 1
+      bounds.center.set(p.x, p.y + 100 * ratio, p.z)
+      bounds.radius = 230 * ratio
+      // Avoid even loading a costume or sampling an animation off camera.
+      if (!frustum.intersectsSphere(bounds)) continue
+      const depth = -offset.copy(p).applyMatrix4(cameraView).z
+      const near = THREE.MathUtils.smoothstep(depth, 175, 335)
+      const opacity = fadeAmount * near * (p.capFlags & 2 ? 0.4 : 1)
+      if (opacity <= 0.005) continue
+
+      const slot = crowdBase + p.slot
+      const actor = instance(slot, p.fighter, p.costume || 0)
+      const { root, model, shield } = actor
+      const metal = !!(p.capFlags & 1)
+      size.setScalar(scale * ratio)
+      root.matrix.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z).premultiply(cameraView).scale(size)
+      root.matrixWorldNeedsUpdate = true
+      root.visible = true
+      actor.lastSeen = tick
+      actor.opacity = opacity
+      actor.ratio = ratio
+      shield.visible = !!p.shield || p.pose === 'shield'
+      let clip = renderPose(p)
+      if (!Number.isInteger(clip)) clip = shield.visible ? POSE.shield : (nativePoses[p.pose] ?? POSE.idle)
+      // Never advance a hitlag frame. Sample faraway skeletons less often
+      // while updating their positions and the camera every render pass.
+      const frame = p.frame ?? 0
+      const interval = depth > 4000 ? 4 : depth > 2200 ? 2 : 0
+      if (
+        actor.clip !== clip ||
+        (actor.frame !== frame && (tick < actor.sample || tick - actor.sample >= interval))
+      ) {
+        model.pose(clip, frame, p.moveDir || 0)
+        actor.clip = clip
+        actor.frame = frame
+        actor.sample = tick
+      }
+      applyCostume(actor, p, cache, opacity, metal)
+      if (actor.id === 'Pp' && p.partner && factories.Pp.partner)
+        drawPartner(actor, slot + 32, p.partner, opacity, metal, tick)
+      if (actor.id === 'De') actor.spit = p.spit
+    }
   }
 
   function drawStar(actor, spit) {
@@ -346,7 +402,10 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
       if (actor.star) actor.star.visible = false
     }
     const view = window.__sm64Camera
-    if (view?.length === 16) orbit.fromArray(view).setPosition(0, 0, 0)
+    if (view?.length === 16) {
+      cameraView.fromArray(view)
+      orbit.copy(cameraView).setPosition(0, 0, 0)
+    }
     let localVisible = false
     if (count > 0) {
       mask.update(depth)
@@ -383,18 +442,20 @@ export function makeAdventureActors(renderer, factories, selected, costume = 0, 
       applyCostume(actor, state, cache, opacity, metal)
       if (view?.length === 16) {
         if (actor.id === 'Pp' && state?.partner && factories.Pp.partner)
-          drawPartner(actor, slot, state.partner, opacity, metal, tick)
+          drawPartner(actor, slot + 16, state.partner, opacity, metal, tick)
         if (actor.id === 'De') actor.spit = state?.spit
       }
       // During a join the engine can create the player before the initial
       // Lakitu camera cuts to them. Wait for its first in-front pose.
       if (!slot && data[p + 22] < -5 && opacity > 0.1) localVisible = true
     }
+    const crowd = count && view?.length === 16 ? window.__sm64Crowd?.() : null
+    if (crowd) drawCrowd(crowd, tick, fadeAmount)
     for (const [slot, actor] of players)
       if (!actor.root.visible && tick - actor.lastSeen > 90) remove(slot, actor)
 
     if (count) {
-      effects.draw(players, tick)
+      effects.draw(players, tick, crowd, camera, frustum)
       if (view?.length === 16)
         for (const actor of players.values())
           if (actor.root.visible && actor.spit) drawStar(actor, actor.spit)

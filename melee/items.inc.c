@@ -135,13 +135,41 @@ static void heldPose(Item *it, Vec3 origin, float *row) {
     row[9] = atan2f(m[1][0],m[0][0]);
 }
 
-float *battleItems(void) {
-    static float list[8+20*64];
+// An item can outlive the owner pointer, for example after a throw. Track
+// ownership by serial so a recycled item cell never inherits an old tag.
+static unsigned campaign_serial[256];
+static unsigned char campaign_article[256];
+
+static int campaignArticle(Item *it, unsigned index, unsigned serial) {
+    if (campaign_serial[index] != serial) {
+        campaign_serial[index] = serial;
+        campaign_article[index] = 0;
+    }
+    if (it->owner && ftLib_IsFighter(it->owner))
+        campaign_article[index] = ((Fighter *)it->owner->user_data)->player_idx != 0;
+    return campaign_article[index];
+}
+
+static void campaignSetArticle(Item *it, int bot) {
+    for (unsigned i = 0; i < 256; ++i) {
+        unsigned serial;
+        float lx, lz;
+        if (browser_item(i, &serial, &lx, &lz) != it) continue;
+        campaign_serial[i] = serial;
+        campaign_article[i] = bot;
+        break;
+    }
+}
+
+static float *itemList(int bots) {
+    static float lists[2][8+20*64];
+    float *list = lists[bots];
     HSD_GObj *actor = Player_GetEntity(0);
-    if (!actor && !world_ready) return NULL;
+    int absolute = (world_ready && !campaign_mode) || bots;
+    if (!actor && !absolute) return NULL;
     Vec3 origin = {0};
     memset(list,0,8*sizeof(float));
-    if (!world_ready) {
+    if (!absolute) {
         Fighter *fp = actor->user_data;
         list[0] = list[5] = 0;
         list[1] = canCollect(fp);
@@ -150,12 +178,14 @@ float *battleItems(void) {
         list[4] = fp->x34_scale.y;
         origin = fp->cur_pos;
     }
-    unsigned limit = world_ready ? 64 : 8;
+    if (bots)
+        origin = (Vec3){-campaign_offset.x, -campaign_offset.y, -campaign_offset.z};
+    unsigned limit = absolute ? 64 : 8;
     for (unsigned i=0; i<256 && list[0]<limit; i++) {
         unsigned serial;
         float x,z;
         Item *it = browser_item(i,&serial,&x,&z);
-        if (!it) continue;
+        if (!it || (campaign_mode && campaignArticle(it,i,serial) != bots)) continue;
         float *row = list + 8 + 20*(int)list[0]++;
         memset(row,0,sizeof(float)*20);
         if (resting(it)) list[5] = serial;
@@ -181,7 +211,7 @@ float *battleItems(void) {
         row[15] = it->xDC8_word.flags.x13;
         if (row[15]) heldPose(it,origin,row);
         else row[8] = m3d_ItemWorldYaw(it, row[8]);
-        if (world_ready && it->owner && ftLib_IsFighter(it->owner)) {
+        if (absolute && it->owner && ftLib_IsFighter(it->owner)) {
             Fighter *owner = it->owner->user_data;
             row[15] += 2 * (1 + owner->player_idx);
         }
@@ -192,3 +222,7 @@ float *battleItems(void) {
     }
     return list;
 }
+
+
+float *battleItems(void) { return itemList(0); }
+float *campaignItems(void) { return campaign_mode ? itemList(1) : NULL; }
