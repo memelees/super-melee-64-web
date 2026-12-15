@@ -32,7 +32,7 @@ async function running() {
 let server
 async function start() {
   if (await running()) return
-  server = await localServer()
+  server = await localServer({ adventure: true })
   try {
     server.listen(port, host)
     await once(server, 'listening')

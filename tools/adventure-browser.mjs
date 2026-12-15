@@ -1,0 +1,221 @@
+// Optional integration test. Build dist with Adventure first. Only room
+// discovery is stubbed. Two actual CoopDX instances talk over BroadcastChannel.
+import { strict as assert } from 'node:assert'
+import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { extname } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const { SM64_ROM, MELEE_ISO, AKANEIA_ISO, SHOT_DIR } = process.env
+assert(SM64_ROM && MELEE_ISO, 'Set SM64_ROM and MELEE_ISO to local files')
+const dist = new URL('../dist/', import.meta.url)
+const mount = '/adventure-test/'
+const mime = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+}
+const errors = []
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, base).pathname
+  const file = path.slice(mount.length) || 'index.html'
+  if (
+    req.method !== 'GET' ||
+    !path.startsWith(mount) ||
+    !/^[\w./-]+$/.test(file) ||
+    file.startsWith('/') ||
+    file.includes('..')
+  )
+    return res.writeHead(404).end()
+  try {
+    const data = await readFile(new URL(file, dist))
+    res
+      .writeHead(200, {
+        'Content-Type': mime[extname(file)] || 'application/octet-stream',
+        'Content-Length': data.length,
+      })
+      .end(data)
+  } catch {
+    res.writeHead(404).end()
+  }
+})
+
+// The first tab claims the room. The second sees a duplicate name, which
+// is when the shipped transport looks for a local tab with that room.
+const discovery = `
+window.Peer = class {
+  constructor(id) {
+    this.id = id
+    this.handlers = {}
+    const key = 'test-room-' + id
+    const host = !localStorage.getItem(key)
+    if (host) localStorage.setItem(key, 'claimed')
+    queueMicrotask(() => host ? this.handlers.open() : this.handlers.error({type:'unavailable-id'}))
+  }
+  on(event, handler) { this.handlers[event] = handler }
+  destroy() {}
+  connect() { throw Error('Room did not use the local tab transport') }
+}`
+
+const browser = await chromium.launch({
+  channel: 'chrome',
+  args: [
+    '--enable-unsafe-swiftshader',
+    '--use-angle=swiftshader',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
+  ],
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const base = 'http://127.0.0.1:' + server.address().port + mount
+const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1060, height: 720 } })
+await context.route('**/*', (route) => {
+  const r = route.request()
+  if (r.method() !== 'GET' || r.postDataBuffer() !== null || !r.url().startsWith(base)) {
+    errors.push('Unexpected request ' + r.method() + ' ' + r.url().slice(0, 100))
+    return route.abort()
+  }
+  if (r.url() === base + 'vendor/peerjs.min.js')
+    return route.fulfill({ contentType: 'text/javascript', body: discovery })
+  return route.continue()
+})
+await context.routeWebSocket('**/*', (ws) => {
+  errors.push('Unexpected WebSocket')
+  return ws.close()
+})
+
+async function pick(page, id, costume) {
+  await page.click('[data-fighter="' + id + '"]')
+  await page.click('#costumes [data-costume="' + costume + '"]')
+  await page.click('#play')
+}
+
+async function enter(url, host, id, costume) {
+  const p = await context.newPage()
+  p.setDefaultTimeout(75000)
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(url)
+  assert(await p.locator('html[data-adventure]').count(), 'Build dist with ADVENTURE_BUILD set')
+  await p.locator('#browse:enabled').waitFor()
+  await p.locator('#files').setInputFiles([SM64_ROM, host ? MELEE_ISO : AKANEIA_ISO || MELEE_ISO])
+  await p.locator('#selection:visible, #error:visible').first().waitFor()
+  assert(await p.locator('#selection').isVisible(), await p.textContent('#error'))
+  await p.fill('#nickname', host ? 'JAX' : 'KIT')
+  await pick(p, id, costume)
+  await p.waitForFunction(() => !!window.__sm64FighterFrame || !document.querySelector('#joinError').hidden)
+  assert(await p.locator('#joinError').isHidden(), await p.textContent('#joinError'))
+  await p.evaluate(() => {
+    const gl = document.querySelector('#view').getContext('webgl2')
+    const drawArrays = gl.drawArrays
+    const draw = window.__sm64FighterFrame
+    let depthVertices = 0,
+      drewDepth = false
+    gl.drawArrays = function (mode, first, count) {
+      if (mode === gl.TRIANGLES && count === depthVertices && count > 0) drewDepth = true
+      drawArrays.call(this, mode, first, count)
+    }
+    window.__sm64FighterFrame = (data, depth) => {
+      depthVertices = (depth?.length || 0) / 4
+      drewDepth = false
+      draw(data, depth)
+      const players = []
+      // AdventureView starts with a projection matrix and four frame fields.
+      for (let i = 0, p = 20; i < data[18]; i++, p += 24) {
+        if (data[p + 6] > 0)
+          players[data[p]] = {
+            id: String.fromCharCode(data[p + 1], data[p + 2]),
+            costume: data[p + 3],
+            pose: data[p + 4],
+            speed: data[p + 7],
+            x: data[p + 20], // Camera-relative X translation in the root matrix.
+          }
+      }
+      window.probe = { players, tick: data[16], drewDepth, triangles: depthVertices / 3 }
+    }
+    window.stopProbe = () => {
+      gl.drawArrays = drawArrays
+      window.__sm64FighterFrame = draw
+    }
+  })
+  await p.waitForFunction(
+    () =>
+      !document.querySelector('#joinError').hidden ||
+      (document.querySelector('#loading').hidden && !!window.probe?.players[0]),
+  )
+  assert(await p.locator('#joinError').isHidden(), await p.textContent('#joinError'))
+  assert.equal(
+    await p.evaluate(() => document.querySelector('#adventure').contentWindow.PeerNetwork.isHost),
+    host,
+  )
+  const frame = await p.evaluate(() => window.probe)
+  assert(
+    frame.drewDepth && Number.isInteger(frame.triangles),
+    'No depth pass. Rebuild the Adventure engine and dist.',
+  )
+  assert.deepEqual(errors, [])
+  await expectPlayer(p, 0, id, costume)
+  return p
+}
+
+async function expectPlayer(p, slot, id, costume) {
+  await p.waitForFunction(
+    ([slot, id, costume]) => {
+      const model = window.probe.players[slot]
+      return model?.id === id && model.costume === costume && window.probe.drewDepth
+    },
+    [slot, id, costume],
+    { timeout: 25000 },
+  )
+}
+
+async function quit(p) {
+  await p.bringToFront()
+  await p.evaluate(() => window.stopProbe())
+  await p.mouse.move(45, 45)
+  await p.click('#exit')
+  await p.locator('#selection').waitFor()
+  assert(await p.evaluate(() => !document.querySelector('#adventure') && !window.__sm64FighterFrame))
+}
+
+try {
+  const host = await enter(base + '?mode=adventure&room=ACE123', true, 'Pk', 1)
+  await host.mouse.move(45, 45)
+  await host.click('#invite')
+  const invite = await host.inputValue('#address')
+  assert.equal(invite, base + '?mode=adventure&room=ACE123')
+  await host.click('#share form button')
+  const guest = await enter(invite, false, 'Fx', 2)
+  await Promise.all([expectPlayer(host, 1, 'Fx', 2), expectPlayer(guest, 1, 'Pk', 1)])
+  console.log('Both tabs entered the castle grounds with two fighters and a working depth pass.')
+  const start = await host.evaluate(() => window.probe.players[1].x)
+  await guest.keyboard.down('d')
+  await guest.waitForFunction(() => window.probe.players[0]?.pose === 1 && window.probe.players[0].speed > 5)
+  await guest.waitForFunction(
+    (tick) => window.probe.tick >= tick + 7,
+    await guest.evaluate(() => window.probe.tick),
+  )
+  await guest.keyboard.up('d')
+  await host.waitForFunction((start) => Math.abs(window.probe.players[1]?.x - start) > 50, start)
+  await guest.keyboard.press('F6')
+  await guest.locator('#selection').waitFor()
+  await pick(guest, 'Pk', 2)
+  await Promise.all([
+    expectPlayer(host, 1, 'Pk', 2),
+    expectPlayer(guest, 0, 'Pk', 2),
+    expectPlayer(host, 0, 'Pk', 1),
+  ])
+  if (SHOT_DIR) await guest.screenshot({ path: SHOT_DIR + '/adventure-party.png' })
+  await quit(guest)
+  await quit(host)
+  assert.deepEqual(errors, [])
+  console.log('Movement, F6 swap, synchronized hats, exit and local-only requests passed.')
+} finally {
+  await browser.close()
+  server.close()
+}

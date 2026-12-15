@@ -1,18 +1,39 @@
 # Super Melee 64 for the browser
 
-**[Play on GitHub Pages](https://memelees.github.io/super-melee-64-web/)**
+**[Start Adventure](https://memelees.github.io/super-melee-64-web/?mode=adventure)** · [Free roam](https://memelees.github.io/super-melee-64-web/?mode=brawl) · [Battle royale](https://memelees.github.io/super-melee-64-web/?mode=royale)
 
-Drop in your own **US Super Mario 64 ROM** and **clean US Melee Rev 2 ISO**. On GitHub Pages, the browser automatically adds the Akaneia fighters and costumes. Pick a fighter, choose a costume, set a three- or four-character tag and press **Ready to fight**. The default is free roam on Castle Grounds. Every person in the same area, mode and room sees the same fight. Up to 32 fighters share an area. CPUs fill open places and make way as people join.
+Open the game in desktop Chrome with WebGL 2. Select your own **US Super Mario 64 ROM** and **US Melee 1.02 ISO**. The Pages build automatically adds the Akaneia roster to a clean retail import. Pick a fighter, a costume and a short tag, then choose **Start adventure**. The ROM and disc stay on your device.
 
-This is a playable browser prototype. It imports four environments and the fighter models from the files you provide. It has its own movement, combat and two summit objectives. The original game's remaining courses, story missions, enemies, bosses, moving mechanisms, saves and full Melee move sets still need a native engine port. [Research and porting notes](RESEARCH.md) describe that work.
+## Adventure
+
+Walk across the bridge, run into the front doors and take the stairs to the left. Jump through the Bob-omb Battlefield painting and choose your first mission. Explore the castle, open star doors, discover secret courses and cap switches, fight bosses and earn the keys to the upper floors. The world runs on [Zalo’s WebAssembly port of SM64CoopDX](https://github.com/zalo/sm64coopdx/tree/1277ec162448cbb8944100a8411ec6bb394c9d10), built from source. It runs the game’s course scripts, enemies, moving platforms, dialogue, camera and save system.
+
+**Co-op.** By default you join the open adventure. For a new campaign with friends, expand **Co-op**, pick **Create a room** and use **Invite** once you load in. Everyone needs their own two files. Choose the same painting and mission to play side by side. You can split up and progress in different areas. The game supports up to 16 slots including the host. Real capacity depends on the host and each connection. To play alone select **Offline**.
+
+**Saving.** The first browser in the room hosts the world. This browser automatically saves stars, switches and keys, including those collected by guests. It keeps one save per room code, one for open play and a separate offline save. A guest’s own saves stay untouched. Keep the host tab open while playing. To resume a private campaign later, have the same host open the invite link first in the same browser profile on the same site. Keep that link. If somebody else hosts first, their save is used. Clearing site data or using a new device can lose progress. **Clear files** in the picker clears the game import cache separately.
+
+| Adventure action | Keyboard | Standard gamepad |
+| --- | --- | --- |
+| Move or steer | WASD | Left stick |
+| Look or zoom | Arrow keys | Right stick |
+| Camera mode | C | R3 |
+| Jump, jump again or swim | Space or L | X or Y |
+| Talk or confirm | F or Space | X or Y |
+| Punch, kick or dive | J or comma | A |
+| Grab or throw | Left Shift | RB |
+| Crouch or ground pound | E or right Shift | LT or RT |
+| Pause or exit course | Enter | Start |
+| Change fighter or costume in place | F6 | Back |
+
+For a long jump, crouch while running and immediately jump. To throw Bowser, grab his tail, circle the stick or WASD and release with the grab button. Move the pointer and click **Controls** for in-game help.
+
+The fighters use the disc’s models, costumes, animations and stock portraits. Adventure uses the co-op game’s movement, interactions, health and attacks, plus a second aerial jump. The full Melee fighter simulation from the desktop crossover remains separate. Some poses and carried items approximate the native animation. Fighters can draw in front of translucent scenery. Adventure has the campaign’s own enemies. Select **Free roam** or **Battle royale** for percentage damage, special moves and CPU fighters.
 
 ## Playing together on GitHub Pages
 
-The [Pages version](https://memelees.github.io/super-melee-64-web/) is a static client. Start on Castle Grounds to meet other players there. Use **Invite** for a link to your current area. For a separate group, expand the line below your tag and create a room. Area, game mode and room code must match.
+[PeerJS Cloud](https://peerjs.com/client/faq) provides signaling. Connections use WebRTC, or a local channel for tabs in one profile. Other players may see your IP address. Online messages carry tags, fighter and costume choices, gameplay and shared progress. **Offline** skips signaling. Room codes group players and are shareable. Play with people you trust.
 
-One browser simulates the fight in a Web Worker. The other browsers join through WebRTC. [PeerJS Cloud](https://peerjs.com/client/faq) provides signaling and its default ICE services assist with connectivity. Your peers may see your IP address. Each browser reads its own files. Network messages carry short tags, fighter and costume choices, inputs and match state. **Offline** in the room menu skips signaling entirely. Use that option if you prefer to play alone or cannot reach the meeting service.
-
-There are 32 fighter slots per world, including computer opponents. The host's upload speed, browser performance, NAT and network policies limit real WebRTC attendance. The 32-client load tests below used the separate Node server. Host migration tries to retain the last snapshot. Room codes are shareable and the host is trusted. Use a dedicated host for more predictable larger groups.
+Free roam and Battle royale support up to 32 fighters per area including CPUs. Use **Invite** for a link to the current area, mode and room. A Web Worker in one browser runs the fight. Host migration in these two modes tries to retain the latest snapshot. The 32-client load tests used the separate Node server. Adventure has its own room protocol and ends when the host leaves.
 
 ### Automatic Akaneia roster
 
@@ -20,20 +41,20 @@ Choose a US Mario cartridge image (Z64, V64 or N64) and a clean US Melee 1.02 di
 
 The importer adds the menus, fighter files and costumes needed by the browser game in memory. Your files stay on your device and the ISO is unchanged. You can select **Remember files here** to reopen the roster without reapplying the patch. If you saved the earlier 24-fighter roster, choose **Clear files** and select both games once to upgrade. If the patch is unavailable or fails verification, the standard 24 fighters remain playable.
 
-This adds roster support only. The browser still uses the prototype’s own movement, combat and AI. For a full patched console disc and the mod’s other features, see [Team Akaneia’s official release](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1).
+The patch adds roster support only. For a full patched console disc and the mod’s other features, see [Team Akaneia’s official release](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1).
 
 ## Local Mac launcher
 
 1. Open **Play on this Mac.command**. Leave its Terminal window open. It opens [the game](http://127.0.0.1:8640/) in your browser. Use desktop Chrome with WebGL 2. The launcher needs Node.js 22 or newer and installs missing dependencies from npm on first run.
 2. Drop in your **US Super Mario 64** cartridge image (Z64, V64 or N64) and **US Melee Rev 2** disc image (ISO or GCM, GALE01 revision 2). You can use your **Akaneia 1.0.1 ISO** in the Melee slot. Extract ZIP files first.
-3. Select a portrait, choose a costume and press **Ready to fight**. The little arrow below the tag opens location, mode and room options. Leave it closed to play with everyone on Castle Grounds. You can switch characters during free roam with **F6** or **Fighter**.
+3. Select a portrait, choose a costume and press **Ready to fight**. Choose a mode below the tag. The arrow underneath opens room options. The local launcher offers Adventure when the compiled files are present in `dist/engine/`. Source-only installs start in Free roam. You can switch characters during free roam with **F6** or **Fighter**.
 4. For a second local player, open the link from **Invite** in another browser window. **Remember files here** lets tabs in the same profile reuse your game data. Each browser profile needs its own import.
 
 **Akaneia on a Mac.** The local launcher looks for the existing build at `~/Projects/melee3d/build/akaneia/Akaneia-1.0.1.iso`. With a matching retail disc, the page overlays the verified character menus, stock icons and additional character and costume archives from that build in memory. Both original images stay unchanged. The picker shows **31 fighters** including Sonic, Tails, Wolf, Diddy Kong, Charizard, Lucas and King Dedede. If the local build is unavailable or incompatible, a retail import gives **24 fighters**. To change the path set `AKANEIA_ISO` to the absolute path before launching. A direct Akaneia import works without the helper.
 
 On the optional Node server over Wi-Fi, choose your own Akaneia ISO for the extra fighters. Automatic patch downloads are enabled on the Pages build. If an opponent uses an extra character unavailable on your disc, your display uses a substitute model. Both players still receive the same fighter stats. Popo fights solo. Some equipment moves and cloth animations use approximations.
 
-## Your first outing
+## Free roam and Battle royale
 
 Cross the bridge to the castle and press **F** at the doors. Inside, climb the stairs to your left and go through the gallery for Bob-omb Battlefield. For Whomp's Fortress, use the right ground-floor doorway and head down the side ramp. Press **F** near either painting to enter. Anyone who follows through the same painting joins the same area if space remains. The room code travels with you. Each area runs its own fight.
 
@@ -92,7 +113,18 @@ Treat the default browser host as trusted. A modified host can falsify outcomes.
 
 ## Build a static site
 
-Run `npm ci --ignore-scripts` and `npm run build` with curl, 7z and xdelta3 on your PATH. Serve `dist/` over HTTPS or localhost. For a code-only build without a roster patch or build tools, use `npm run build:base`.
+Use Node 22+, Git, Python 3, GNU Make, a C toolchain, curl, 7z and xdelta3. To include Adventure, first activate Emscripten 3.1.64. See the [workflow](.github/workflows/pages.yml) for the pinned dependencies and [distribution notes](LICENSING.md) for upstream scope. Use an empty temporary directory outside this checkout. No game images are needed for compilation.
+
+```sh
+npm ci --ignore-scripts
+scratch=$(mktemp -d)
+./engine/build.sh "$scratch/coop"
+export ADVENTURE_BUILD="$scratch/coop/build/us_pc"
+npm run build
+python3 -m http.server 8751 --bind 127.0.0.1 --directory dist
+```
+
+Serve `dist/` over HTTPS or localhost. Omit `ADVENTURE_BUILD` for the two fighting modes alone. Run `npm run build:base` with that variable unset to omit both the engine and the Akaneia patch. Generated third-party files stay outside version control.
 
 The Pages build downloads [Team Akaneia’s 1.0.1 builder](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1) or uses an existing builder archive specified by `AKANEIA_BUILDER`. It verifies the archive and delta, removes secondary compression and keeps 11 independent VCDIFF windows. No game image is used in the build. The 25,230,809-byte delta is verified against a pinned SHA-256 digest and served separately from the source. The browser verifies the delta, each reconstructed window and the final 110-file roster. The patch remains third-party material. See [notices](NOTICES.md).
 
@@ -113,11 +145,13 @@ npm test
 npm run build
 TEST_PATCH=1 npm test
 npm run test:patch
+# With the compiled Adventure build in dist/
+npm run test:adventure
 npm run test:world
 npm run test:explore
 npm run test:browser
 ```
 
-The browser checks require installed Chrome. The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
+The browser checks require installed Chrome. The [Adventure checks](tools/adventure-browser.mjs) use the compiled engine, two tabs and local discovery to test an invite, movement, depth rendering, live costume switching and disconnects. See [research and test limits](RESEARCH.md). The patch test verifies automatic import, saving and reloading, missing and corrupted downloads, and an optional prepatched input. The world check connects 32 scripted WebSocket players to each of four simultaneous areas. The exploration check uses two isolated Chrome profiles, observes shared movement and attacks, changes a fighter, closes the simulation host and checks travel. The small arena checks cover hits, KOs, rejoining, storm, results, restart, invalid files and saved imports.
 
 See [notices and credits](NOTICES.md). Game files, patches, extracted assets and screenshots are excluded from the source archive.

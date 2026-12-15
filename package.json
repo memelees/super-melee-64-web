@@ -12,7 +12,8 @@
     "test:explore": "node tools/world-browsers.mjs",
     "test:patch": "node tools/patch-browser.mjs",
     "build": "node tools/pages.mjs --akaneia",
-    "build:base": "node tools/pages.mjs"
+    "build:base": "node tools/pages.mjs",
+    "test:adventure": "node tools/adventure-browser.mjs"
   },
   "engines": {
     "node": ">=22"

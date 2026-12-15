@@ -76,10 +76,11 @@
     <div id="costumes" role="group" aria-labelledby="costumeLabel"></div>
     <div id="choices">
     <label class="name">Tag<input id="nickname" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ACE"><span class="tagNote">3–4 characters</span></label>
+    <div class="toggle" id="modes"><button data-mode="adventure" hidden>Adventure</button><button data-mode="brawl">Free roam</button><button data-mode="royale">Battle royale</button></div>
     <details id="options">
       <summary id="summary"></summary>
       <select id="mapChoice" aria-label="Location"><option value="castle">Castle Grounds</option><option value="lobby">Castle Lobby</option><option value="bob">Bob-omb Battlefield</option><option value="whomp">Whomp's Fortress</option><option value="arena">Castle Arena</option></select>
-      <div class="toggle"><button data-mode="brawl">Free roam</button><button data-mode="royale">Battle royale</button></div>
+
       <p id="rules"></p>
       <div class="roomRow"><select aria-label="Match type" id="roomType"><option value="public">Everyone</option><option value="new">Create a room</option><option value="code">Join by code</option><option value="solo" hidden>Offline</option></select><input aria-label="Room code" id="code" placeholder="Code" maxlength="6" hidden></div>
     </details>
@@ -104,9 +105,30 @@
   <button data-btn="down">Down</button><button data-btn="grab">Grab</button><button data-btn="special">Special</button>
   <button data-btn="dodge">Dodge</button><button data-btn="attack">Hit</button></div></div>
 </div>
+<div id="loading" hidden role="status"><strong>Adventure</strong><span>Loading…</span></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="guide" class="panel">
   <h1>How to play</h1>
+  <section id="adventureGuide" hidden>
+    <p>Run into doors and jump through paintings. Choose a mission together. Stars, keys and switches count for the whole party. The host saves progress on this device.</p>
+    <table>
+      <thead><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
+      <tbody>
+        <tr><td>Move / steer</td><td>WASD</td><td>Left stick</td></tr>
+        <tr><td>Look / zoom</td><td>Arrows</td><td>Right stick</td></tr>
+        <tr><td>Camera mode</td><td>C</td><td>R3</td></tr>
+        <tr><td>Jump / swim</td><td>Space or L</td><td>X / Y</td></tr>
+        <tr><td>Talk / confirm</td><td>F or Space</td><td>X / Y</td></tr>
+        <tr><td>Attack / dive</td><td>J or comma</td><td>A</td></tr>
+        <tr><td>Grab / throw</td><td>Left Shift</td><td>RB</td></tr>
+        <tr><td>Crouch / pound</td><td>E or right Shift</td><td>LT / RT</td></tr>
+        <tr><td>Pause / exit course</td><td>Enter</td><td>Start</td></tr>
+        <tr><td>Change fighter</td><td>F6</td><td>Back</td></tr>
+      </tbody>
+    </table>
+    <p>Jump again in the air for a second leap. For a long jump, crouch while running and jump immediately. Grab Bowser by the tail, circle the stick or WASD, then throw.</p>
+  </section>
+  <section id="battleGuide">
   <p>Cross the bridge and press F at the doors. Take the left stairs to Bob-omb Battlefield or the right ground-floor door to Whomp’s Fortress. Press F at a painting to enter.</p>
   <table>
    <thead><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr></thead>
@@ -126,6 +148,7 @@
   </table>
   <p>Hold Q or E with an attack or special to aim up or down. In water, use them to rise or dive. After a grab, strike to pummel or aim to throw. Coins heal damage.</p>
   <p>Free roam lets you respawn after a KO. In battle royale, stay inside the circle and be the last one standing.</p>
+  </section>
   <form method="dialog"><button class="primary">Got it</button></form>
 </dialog>
 <dialog id="share" class="panel">

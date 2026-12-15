@@ -3,9 +3,12 @@
 // internal fighter IDs and leaves an empty frame for Nana.
 const retail = 'Ca Dk Fx Gw Kb Kp Lk Lg Mr Ms Mt Ns Pe Pk Pp Pr Ss Ys Zd Fc Cl Dr Fe Pc Gn Sk'.split(' ')
 const internal =
-  'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp - Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe Wf Dd Lz Lc Sn De Ts'.split(' ')
+  'Mr Fx Ca Dk Kb Kp Lk Sk Ns Pe Pp - Pk Ss Ys Pr Mt Lg Ms Zd Cl Dr Fc Pc Gw Gn Fe Wf Dd Lz Lc Sn De Ts'.split(
+    ' ',
+  )
 const series = [
-  6, 2, 0, 1, 5, 6, 13, 13, 8, 6, 4, 4, 9, 10, 12, 9, 9, 6, 7, 13, 13, 6, 2, 9, 3, 13, 7, 2, 1, 9, 8, 17, 5, 17,
+  6, 2, 0, 1, 5, 6, 13, 13, 8, 6, 4, 4, 9, 10, 12, 9, 9, 6, 7, 13, 13, 6, 2, 9, 3, 13, 7, 2, 1, 9, 8, 17, 5,
+  17,
 ]
 
 function canvas(w, h) {
@@ -80,8 +83,15 @@ function readArt(bytes) {
         if (format === 8) {
           const v = h(palette + value * 2)
           if (v & 32768)
-            out.set([(((v >> 10) & 31) * 255) / 31, (((v >> 5) & 31) * 255) / 31, ((v & 31) * 255) / 31, 255], p)
-          else out.set([((v >> 8) & 15) * 17, ((v >> 4) & 15) * 17, (v & 15) * 17, (((v >> 12) & 7) * 255) / 7], p)
+            out.set(
+              [(((v >> 10) & 31) * 255) / 31, (((v >> 5) & 31) * 255) / 31, ((v & 31) * 255) / 31, 255],
+              p,
+            )
+          else
+            out.set(
+              [((v >> 8) & 15) * 17, ((v >> 4) & 15) * 17, (v & 15) * 17, (((v >> 12) & 7) * 255) / 7],
+              p,
+            )
         } else if (format === 0) {
           out.set([160, 0, 0, value * 10.5], p)
         } else {
@@ -156,7 +166,7 @@ export async function loadDamage(read, player) {
     character,
     variant
   player.classList.add('damage')
-  return function update(_data, mine) {
+  function update(_data, mine) {
     if (player.firstChild !== back) {
       player.replaceChildren(back, front)
       last = -1
@@ -195,4 +205,24 @@ export async function loadDamage(read, player) {
     }
     last = damage
   }
+  // Convert the selected Melee stock icon to the HUD's 16x16 RGBA5551.
+  update.stock = (id, costume) => {
+    try {
+      const icon = art?.fighter(id, costume).icon
+      if (!icon) return null
+      const ctx = canvas(16, 16).getContext('2d')
+      ctx.drawImage(icon, 0, 0, 16, 16)
+      const pixels = ctx.getImageData(0, 0, 16, 16).data
+      const out = new Uint8Array(512)
+      const view = new DataView(out.buffer)
+      for (let i = 0; i < pixels.length; i += 4) {
+        const rgb = ((pixels[i] >> 3) << 11) | ((pixels[i + 1] >> 3) << 6) | ((pixels[i + 2] >> 3) << 1)
+        view.setUint16(i >> 1, rgb | +(pixels[i + 3] >= 88))
+      }
+      return out
+    } catch {
+      return null
+    }
+  }
+  return update
 }

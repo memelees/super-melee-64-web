@@ -8,6 +8,10 @@ await rm(to, { recursive: true, force: true })
 await mkdir(to + 'vendor', { recursive: true })
 const files = [
   'akaneia',
+  'adventure',
+  'adventure-actors',
+  'adventure-net',
+  'adventure-shell',
   'bob',
   'controls',
   'costumes',
@@ -34,6 +38,7 @@ const files = [
 ].map((id) => id + '.js')
 files.push(
   'style.css',
+  'adventure.html',
   'damage.css',
   'logo.png',
   'text.woff2',
@@ -60,8 +65,31 @@ for (const file of [
 }
 const patch = process.argv.includes('--akaneia')
 if (patch) await import('./roster-patch.mjs')
+const adventure = process.env.ADVENTURE_BUILD
+if (adventure) {
+  const script = await readFile(adventure + '/sm64coopdx.js', 'utf8')
+  const resources = [...script.matchAll(/filename:"([^"]+)"/g)].map((m) => m[1])
+  if (!resources.length || resources.some((name) => !/^\/sm64coopdx\/lang\/[A-Za-z]+\.ini$/.test(name)))
+    throw Error('Unexpected resources in Adventure package')
+  if (!script.includes('_adventure_set_fighter') || script.includes('_dev_probe'))
+    throw Error('Expected the release build of Adventure')
+  if (!WebAssembly.validate(await readFile(adventure + '/sm64coopdx.wasm')))
+    throw Error('Invalid WebAssembly engine')
+  await mkdir(to + 'engine')
+  await copyFile(root + 'engine/THIRD-PARTY-NOTICES.txt', to + 'engine/THIRD-PARTY-NOTICES.txt')
+  for (const ext of ['js', 'wasm', 'data']) {
+    const file = 'sm64coopdx.' + ext
+    await copyFile(adventure + '/' + file, to + 'engine/' + file)
+  }
+}
 const html = (await readFile(root + 'public/index.html', 'utf8'))
-  .replace('<html lang="en">', '<html lang="en" data-host="pages"' + (patch ? ' data-akaneia' : '') + '>')
+  .replace(
+    '<html lang="en">',
+    '<html lang="en" data-host="pages"' +
+      (patch ? ' data-akaneia' : '') +
+      (adventure ? ' data-adventure' : '') +
+      '>',
+  )
   .replace(
     '<script type="module" src="main.js">',
     '<script src="./vendor/peerjs.min.js"></script>\n<script type="module" src="main.js">',

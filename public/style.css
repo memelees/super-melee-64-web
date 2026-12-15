@@ -1667,3 +1667,86 @@ body.ready #sky:before {
     transition: none;
   }
 }
+
+/* Adventure uses a separate, same-origin WebGL canvas for the level. */
+#adventure {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  z-index: -2;
+  pointer-events: none;
+}
+.adventuring.playing #adventure {
+  display: block;
+}
+.adventuring.playing #sky {
+  display: none;
+}
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 16px;
+  background: radial-gradient(ellipse at 46% 43%, #22365d, #080d1b 72%);
+  color: white;
+}
+#loading strong {
+  color: var(--gold);
+  font: var(--display);
+  font-size: clamp(48px, 8vw, 100px);
+  text-transform: uppercase;
+  text-shadow: 0 5px #080d1b;
+}
+#loading span {
+  color: #ccd9ef;
+}
+#selection #modes {
+  border: 1px solid #425171;
+  border-radius: 4px;
+  padding: 3px;
+  gap: 4px;
+}
+#selection #modes button {
+  border-radius: 2px;
+  padding: 6px 1px;
+  font: var(--display);
+  font-size: clamp(15px, 2.45vh, 20px);
+  color: #bdc9e2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#selection #modes button[aria-pressed='true'] {
+  background: linear-gradient(#385277, #233964);
+  box-shadow: 0 2px #ffce4c;
+  color: white;
+}
+#selection #rules {
+  font-size: 13px;
+}
+body.adventuring #hud #player,
+body.adventuring #hud #labels {
+  display: none;
+}
+@media (max-height: 820px) and (min-width: 781px) {
+  #selection #modes {
+    margin-top: 6px;
+  }
+  #selection #options {
+    margin: 7px 0 9px;
+  }
+  #selection #peerNote {
+    margin-top: 8px;
+  }
+  #selection .prefs {
+    margin-top: 8px;
+  }
+  .ready #menu {
+    padding: 58px 0 12px;
+  }
+}

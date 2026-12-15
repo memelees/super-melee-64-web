@@ -1,8 +1,11 @@
+import { startAdventure, savedStars } from './adventure.js'
 import { costumes, cacheCostumes } from './costumes.js'
 import { loadDamage } from './damage.js'
 import { shortTag } from './protocol.js'
 import { PagesSocket } from './pages.js'
 const pages = document.documentElement.dataset.host === 'pages'
+const hasAdventure = document.documentElement.hasAttribute('data-adventure')
+let adventure
 const patchEnabled = pages && document.documentElement.hasAttribute('data-akaneia')
 import * as THREE from 'three'
 import { SUMMITS, MAPS, DT, stepPlayer, PROFILES } from './sim.js'
@@ -72,7 +75,12 @@ let rom,
   damage,
   menuArt,
   solo = false,
-  mode = params.get('mode') === 'royale' ? 'royale' : 'brawl',
+  mode =
+    params.get('mode') === 'royale'
+      ? 'royale'
+      : hasAdventure && (params.get('mode') === 'adventure' || (!params.has('map') && !params.has('mode')))
+        ? 'adventure'
+        : 'brawl',
   map = Object.hasOwn(MAPS, params.get('map')) ? params.get('map') : 'castle',
   expanded = false,
   fighters = roster,
@@ -81,6 +89,7 @@ let rom,
   worker = null
 const worlds = new Map(),
   stars = new Set()
+document.querySelector('[data-mode=adventure]').hidden = !hasAdventure
 $('mapChoice').value = map
 function openWorld() {
   if (!worlds.has(map)) {
@@ -109,7 +118,6 @@ let song,
   lobby,
   room = '',
   ping = 0
-$('roomType').querySelector('[value=solo]').hidden = !pages
 const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
 function progress(busy, label) {
   filesBusy = busy
@@ -358,9 +366,16 @@ async function restore() {
 }
 function refresh() {
   const royale = mode === 'royale'
+  const story = mode === 'adventure'
+  const soloAllowed = pages || story
+  $('roomType').querySelector('[value=solo]').hidden = !soloAllowed
+  if (!soloAllowed && $('roomType').value === 'solo') $('roomType').value = 'public'
   const type = $('roomType').value
+  $('mapChoice').hidden = story
+  $('adventureGuide').hidden = !story
+  $('battleGuide').hidden = story
   $('code').hidden = type !== 'code'
-  $('peerNote').hidden = !pages || type === 'solo' || switching
+  $('peerNote').hidden = !soloAllowed || type === 'solo' || switching
   const where =
     type === 'solo'
       ? 'Offline'
@@ -369,20 +384,31 @@ function refresh() {
         : type === 'new'
           ? 'Private room'
           : 'Room ' + $('code').value.toUpperCase()
-  text($('summary'), MAPS[map] + ' · ' + (royale ? 'Royale' : 'Free roam') + ' · ' + where)
+  const stars =
+    type === 'new' ? 0 : savedStars(type === 'code' ? $('code').value.toUpperCase() : '', type === 'solo')
+  text(
+    $('summary'),
+    story
+      ? (stars ? '★ ' + stars + ' · ' : '') + (type === 'solo' ? 'Solo' : 'Co-op') + ' · ' + where
+      : MAPS[map] + ' · ' + where,
+  )
   for (const b of document.querySelectorAll('[data-mode]'))
     b.setAttribute('aria-pressed', b.dataset.mode === mode)
   text(
     $('rules'),
-    royale
-      ? 'Stay inside the ring. Last fighter standing wins.'
-      : map === 'arena'
-        ? 'Unlimited lives. Knock rivals off the edge.'
-        : 'Explore and battle with up to 32 fighters.',
+    story
+      ? 'Explore all 15 courses together. The host saves your stars and keys in this browser.'
+      : royale
+        ? 'Stay inside the ring. Last fighter standing wins.'
+        : map === 'arena'
+          ? 'Unlimited lives. Knock rivals off the edge.'
+          : 'Explore and battle with up to 32 fighters.',
   )
   $('play').disabled = !online || !ready || joining
   $('play').lastChild.textContent = switching
-    ? 'Ready to fight'
+    ? story
+      ? 'Return to adventure'
+      : 'Ready to fight'
     : joining
       ? 'Joining…'
       : !online
@@ -391,7 +417,11 @@ function refresh() {
           ? 'Create room'
           : type === 'code'
             ? 'Join room'
-            : 'Ready to fight'
+            : story
+              ? stars
+                ? 'Continue adventure'
+                : 'Start adventure'
+              : 'Ready to fight'
   $('status').parentNode.classList.toggle('off', !online)
   if (!online) text($('status'), 'Reconnecting…')
   else if (!me) text($('status'), pages ? 'Browser play' : loopback ? 'Local server' : 'Connected')
@@ -422,13 +452,14 @@ function send(msg) {
 }
 $('play').onclick = () => {
   if (switching) {
-    send({ t: 'fighter', fighter: selected, costume })
+    if (adventure) adventure.setFighter(selected, costume)
+    else send({ t: 'fighter', fighter: selected, costume })
     togglePicker(false, true)
     return
   }
   if (joining || !ready || !online) return
   try {
-    openWorld()
+    if (mode !== 'adventure') openWorld()
   } catch (e) {
     console.error(e)
     message($('joinError'), 'Could not open ' + MAPS[map] + '. ' + e.message)
@@ -453,6 +484,33 @@ $('play').onclick = () => {
   joining = true
   refresh()
   sound('choose')
+  if (mode === 'adventure') {
+    me = 'adventure'
+    playing(true)
+    const fail = (reason) => {
+      $('exit').click()
+      $('options').open = true
+      message($('joinError'), reason)
+    }
+    try {
+      adventure = startAdventure({
+        renderer,
+        factories,
+        rom,
+        fighter: selected,
+        costume,
+        stock: damage.stock,
+        tag: shortTag($('nickname').value.trim() || $('nickname').placeholder),
+        room,
+        solo,
+        fail,
+        toast,
+      })
+    } catch (error) {
+      fail('Adventure could not start. ' + error.message)
+    }
+    return
+  }
   send({
     t: 'join',
     map,
@@ -473,14 +531,16 @@ $('invite').onclick = () => {
   release()
   const url = new URL('./', location.href)
   url.searchParams.set('mode', mode)
-  url.searchParams.set('map', map)
+  if (!adventure) url.searchParams.set('map', map)
   if (room) url.searchParams.set('room', room)
   $('address').value = url.href
-  $('shareText').textContent = pages
-    ? 'Open this link in another browser and load both files. Keep a player in the same area to meet there.'
-    : loopback
-      ? 'This link works in another tab on this Mac. To invite other devices, start Host on Wi-Fi and open its network address.'
-      : 'Share this link with players who can reach this server. Each player loads their own two game files.'
+  $('shareText').textContent = adventure
+    ? 'Open this link and select both games to join. Your party shares the host’s save. Keep the host tab open.'
+    : pages
+      ? 'Open this link in another browser and load both files. Keep a player in the same area to meet there.'
+      : loopback
+        ? 'This link works in another tab on this Mac. To invite other devices, start Host on Wi-Fi and open its network address.'
+        : 'Share this link with players who can reach this server. Each player loads their own two game files.'
   $('share').showModal()
 }
 $('copy').onclick = async () => {
@@ -497,11 +557,12 @@ $('copy').onclick = async () => {
   toast('Match link copied')
 }
 function togglePicker(show, confirmed = false) {
-  if (!me || mode !== 'brawl') return
+  if (!me || mode === 'royale' || (adventure && !adventure.ready)) return
   if (!show && !confirmed) {
-    const mine = state?.players.find((p) => p.id === me)
+    const mine = adventure?.appearance || state?.players.find((p) => p.id === me)
     if (mine) pick(mine.fighter, mine.costume)
   }
+  adventure?.setEnabled(!show)
   switching = show
   release()
   $('menu').hidden = !show
@@ -530,7 +591,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault()
     togglePicker(!switching)
   }
-  if (e.code === 'KeyF') $('travel').click()
+  if (!adventure && e.code === 'KeyF') $('travel').click()
 })
 function playing(active) {
   if (switching) togglePicker(false)
@@ -540,7 +601,7 @@ function playing(active) {
   $('round').hidden = mode !== 'royale'
   $('leaders').hidden = mode !== 'royale'
   $('hud').classList.toggle('roam', !!terrain && mode === 'brawl')
-  $('swap').hidden = !active || mode !== 'brawl'
+  $('swap').hidden = !active || mode === 'royale'
   document.body.classList.remove('danger')
   $('menu').hidden = active
   $('hud').hidden = $('invite').hidden = $('exit').hidden = !active
@@ -564,11 +625,17 @@ function playing(active) {
     window.scrollTo(0, 0)
     document.activeElement?.blur()
   } else me = null
-  soundtrack(active ? song : null)
+  soundtrack(active && mode !== 'adventure' ? song : null)
   refresh()
 }
 $('exit').onclick = () => {
-  send({ t: 'leave' })
+  if (adventure) {
+    if (switching) togglePicker(false)
+    adventure.dispose()
+    adventure = null
+    $('roomType').value = solo ? 'solo' : room ? 'code' : 'public'
+    $('code').value = room
+  } else send({ t: 'leave' })
   playing(false)
 }
 let pending = [],
@@ -614,7 +681,7 @@ function connect() {
   ws.onclose = () => {
     online = false
     joining = false
-    if (me) {
+    if (me && !adventure) {
       playing(false)
       message($('joinError'), 'Connection lost. Rejoin when the server is back.')
     }
@@ -626,7 +693,7 @@ function connect() {
     switch (data.t) {
       case 'lobby':
         lobby = data
-        refresh()
+        if (!adventure) refresh()
         break
       case 'joined':
         me = data.id
@@ -826,10 +893,16 @@ $('nickname').oninput = (e) => {
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 4)
 }
+let backHeld = false
 let then = performance.now()
 function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - then) / 1000))
   then = now
+  if (adventure) {
+    const back = navigator.getGamepads?.()?.find((p) => p?.connected)?.buttons[8]?.pressed
+    if (back && !backHeld && !document.querySelector('dialog[open]')) togglePicker(!switching)
+    backHeld = back
+  }
   if (ready && (!me || switching) && !document.querySelector('dialog[open]')) pickerPad(now)
   if (me && state) {
     accum += dt
@@ -847,7 +920,7 @@ function frame(now) {
     }
     if (switching) menu.draw(now / 1000)
     else world.update(state, me, now / 1000, dt, Math.max(0, (now - received) / 1000), orbit)
-  } else menu.draw(now / 1000)
+  } else if (!adventure || switching) menu.draw(now / 1000)
   requestAnimationFrame(frame)
 }
 connect()

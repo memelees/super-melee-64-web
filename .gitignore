@@ -15,3 +15,8 @@ dist/
 *.xdelta
 *.vcdiff
 *.7z
+
+__pycache__/
+*.pyc
+*.wasm
+*.data

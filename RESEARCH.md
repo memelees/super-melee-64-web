@@ -1,8 +1,14 @@
 # Can Super Melee 64 run as a shared browser game?
 
-**The two-file workflow and shared 3D exploration work in Chrome.** The prototype starts in Castle Grounds with moving fighters, name tags and a shared simulation. Walk into the castle and enter either Bob-omb Battlefield or Whomp's Fortress. Both have a reachable summit star. The project reads the cartridge and disc locally, so it can ship as source without game files.
+**Adventure runs the SM64CoopDX campaign in the browser.** The [web port by Zalo](https://github.com/zalo/sm64coopdx/tree/1277ec162448cbb8944100a8411ec6bb394c9d10) provides a buildable, single-threaded WebAssembly target that reads local cartridge data at runtime. This lets the browser run course behavior, dialogue, warps and saves. The Melee side uses the local disc renderer and animation bridge described below. The desktop game's complete Melee simulation has not been ported.
 
-**The complete campaign needs both original engines.** The browser build runs a new simulation on the supplied geometry. A visual level import gives the renderer textures and triangles. It leaves out the behavior scripts behind courses, stars, scripted enemies, dialogue, bosses, unlocks, moving platforms, warps and save data. The most useful next engineering goal is a complete first star with the native SM64 world simulation and the Melee fighter bridge.
+## Adventure implementation
+
+- `engine/build.sh` fetches the pinned source tree and its Lua submodule. `engine/prepare.py` installs the launcher, controller, renderer and network changes. The web data package includes only the upstream language files. The ROM is supplied in memory when a player enters the game.
+- A same-origin frame runs a fresh engine instance for each session. A second WebGL canvas renders the fighters from camera-relative transforms at the engine's interpolation rate. A depth pass hides fighters behind opaque walls and moving platforms. Native collision, shadows, held objects and course actions remain active. A palette field carries fighter ID and costume through the existing player-settings protocol.
+- The host saves the engine's 512-byte save file locally. Guests share the active campaign through gameplay and save packets. WebRTC uses a host connection per guest. The adapter disables remote mods, file transfer and upstream lobby registration. It limits packet sizes and rates. This is a cooperative client, with trusted participants.
+- In an isolated test build, scripted warps loaded all 15 main courses, the Bowser approaches and fights, secret levels and castle areas, 30 destinations in total. Checks found King Bob-omb, Whomp King and all three Bowser encounters. Granting a test star and two keys then reopening the save restored all three. After placing a player in front of the Bob-omb painting, normal movement, jumping and act selection reached the first mission.
+- Separate Chrome profiles tested movement, switching costumes, disconnection and rejoining. In a disposable instrumented build a guest triggered the native interaction with the Chain Chomp star. Both players received credit in the same course and in separate areas. A new guest and a restarted host saw the star. These checks do not cover every mission, the ending or a full 120-star playthrough. The published build has no test warps or reward commands.
 
 ## Existing work checked on 15 December 2026
 
@@ -18,9 +24,9 @@
 | [melee-web](https://github.com/NobleNu0/melee-web) | Reports one-on-one WebRTC rollback and invite links with a private, preprocessed game bundle. | Study its input history and recovery strategy. Two players have one peer connection. 32 players in a full mesh would have 496 connections. |
 | [FastCups](https://github.com/fastai/fastcups/blob/main/fastcups.py) and its [teacher display](https://github.com/fastai/fastcups/blob/main/templates/teacher.html) | The likely Jeremy Howard reference uses anonymous participants and Socket.IO for classroom feedback. The display periodically reloads. | Keep the anonymous shared URL. For fighting, the prototype pushes updates continuously and resolves competing hits centrally. |
 
-The browser build here uses the local projects and user-selected files. It does not depend on the external crossover releases, download a prebuilt game, or require either third-party multiplayer service.
+The builds use local imports and their own room discovery through PeerJS. They do not join upstream public game lobbies.
 
-## What runs where
+## Free roam and Battle royale implementation
 
 1. **File import.** The page normalises an 8 MiB US cartridge and indexes the GameCube filesystem. It reads individual model, animation, menu and music files with Blob slices. A direct Akaneia 1.0.1 image provides 31 fighters. On this Mac the loopback launcher can overlay verified menu, costume and fighter files from the existing Akaneia image in memory when the player chooses the retail image. The Pages build serves an approximately 25 MB subset of [Team Akaneia’s 1.0.1 patch](https://github.com/akaneia/akaneia-build/releases/tag/1.0.1). A browser worker applies the [VCDIFF](https://www.rfc-editor.org/rfc/rfc3284.html) instructions to slices of a clean US Rev 2 disc, compares the reconstructed roster with a pinned SHA-256 digest and adds those files in memory. This avoids both ISO reconstruction and game uploads.
 2. **World and fighter rendering.** Three.js draws compressed geometry and textures from the cartridge. The movement code reads the level collision triangles and adds simplified object surfaces. The disc importer reads HSD models, skin weights, textures, portraits and joint curves. Each fighter has a separate animated skeleton. Batching the geometry and using a texture atlas reduces draw calls. Movement and launch resistance vary by character. Shared timing, hit volumes and damage rules approximate combat.
@@ -28,13 +34,13 @@ The browser build here uses the local projects and user-selected files. It does 
 4. **Pages multiplayer.** [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) hosts static files. The standalone client uses [PeerJS](https://peerjs.com/client/getting-started) to agree on a host for each area and room. It exchanges state and controls over WebRTC data channels. Its [connectivity limits](https://peerjs.com/client/faq) include restricted networks and host bandwidth. The host can leave, at which point surviving peers compete to take the shared signaling ID and resume the most recent snapshot. The separate Node option remains useful for larger groups.
 5. **Tradeoffs.** A relay can run on a host with no game files. It also depends on a player's browser staying responsive and trustworthy. It cannot verify a dishonest participant's simulation. For public competition, use dedicated simulation and measure end-to-end latency and bandwidth. Opening an invite on another device requires a URL reachable by that device.
 
-## What was tested locally
+## Free roam and Battle royale tests
 
 | Test | Observed result |
 | --- | --- |
 | Two isolated Chrome profiles | Retail plus local Akaneia overlay on one browser and direct Akaneia on the other. Both saw two humans, 30 CPUs and identical state frames. Jump, fighter change, attack, host transfer and course returns worked. |
 | Four concurrent rooms | 32 scripted WebSocket clients per area on one local dedicated server. Each group agreed on 100 snapshots. All 128 clients moved, jumped and attacked. Each room refused a 33rd client. |
-| Adventure checks | Collision tests walked from the grounds to the castle entrance and from the lobby to both paintings. Movement tests climbed Bob-omb Battlefield with all 31 profiles and Whomp's Fortress with Mario. The climb tests disabled combat interference. Both star pickups survived snapshot serialization. |
+| Free roam traversal | Collision tests walked from the grounds to the castle entrance and from the lobby to both paintings. Movement tests climbed Bob-omb Battlefield with all 31 profiles and Whomp's Fortress with Mario. The climb tests disabled combat interference. Both star pickups survived snapshot serialization. |
 | Alternate mode | The small arena test covered a shared hit, KO, respawn and shrinking zone. Eight clients agreed on a winner and restart. A separate 32-slot world simulation tested departure, storm and round restart. |
 | Limits | The 128 scripted connections test Node room handling. They do not establish a capacity of 32 simultaneous graphical browsers on PeerJS or on the public internet. |
 
@@ -44,6 +50,4 @@ The main challenge is coordinating both engines in the same browser frame. The d
 
 First, make the native combat path playable for two people. Use the upstream browser engine with the supplied disc and expose a fixed tick, fighter snapshot and shared collision surface through the existing bridge. Replace desktop context switching with explicit step and yield calls. Test a short recorded input sequence against the desktop version for position, attack timing, damage and launch.
 
-Next, run the SM64 host alongside it. Start with one room, one camera, one warp and a moving platform. Align the render passes using comparable depth and validate occlusion, player scaling and sound. Test browsers with the cross-origin isolation headers needed by the chosen threaded WebAssembly build.
-
-Finally, choose a networking model from measurements. For a duel, evaluate rollback and snapshot cost. For an open battle royale, test a shared simulation or trusted host with one connection per player. Decide where the original engine can run without uploading players’ assets. Measure correction distance, missed inputs, late joins and frame times at realistic delays before setting the production player cap. A 32-player internet match remains unproven.
+The campaign host and depth compositor already run in Adventure. Replacing the animation adapter with a fully simulated GameCube fighter requires matching contact, mission actions and synchronization to that engine, then testing high-latency co-op. A 32-player internet match remains unproven.

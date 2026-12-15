@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
         with:
@@ -21,12 +21,25 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
-      - name: Install patch tools
+      - name: Install build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xdelta3
+          sudo apt-get install -y --no-install-recommends xdelta3 build-essential python3 libglew-dev libsdl2-dev zlib1g-dev
           command -v 7z || sudo apt-get install -y --no-install-recommends p7zip-full
+      - name: Compile Adventure from pinned sources
+        shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          git fetch --quiet --depth 1 https://github.com/emscripten-core/emsdk.git 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          git checkout --quiet --detach FETCH_HEAD
+          ./emsdk install 3.1.64
+          ./emsdk activate --embedded 3.1.64
+          source ./emsdk_env.sh
+          "$GITHUB_WORKSPACE/engine/build.sh" "$RUNNER_TEMP/adventure"
       - run: npm run build
+        env:
+          ADVENTURE_BUILD: ${{ runner.temp }}/adventure/build/us_pc
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

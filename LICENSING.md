@@ -8,60 +8,40 @@ licensed under **GPL-3.0-or-later**, unless a file carries a different notice.
 The full GNU General Public License version 3 is in [LICENSE](LICENSE).
 You may use version 3 or, at your option, any later version.
 
-## Your freedom to change and reuse the project
+## Browser integration
 
-You are welcome to fork this project, edit its original code, add characters or
-features, experiment privately, and adapt the integration to other games.
-You do not need separate permission from this project, and you do not have to
-send your changes back here. Commercial use of the covered original work is
-also permitted under the GPL's terms.
+This licence covers the contributors’ original browser code and changes, including
+the build scripts and Adventure integration. The [source repository](https://github.com/memelees/super-melee-64-web)
+contains the changes, dependency lock file and build instructions. See the
+[deployment history](https://github.com/memelees/super-melee-64-web/actions)
+for the source revision used by each Pages build.
 
-If you distribute covered code or a modified version, preserve the applicable
-copyright and licence notices, identify your changes, and meet the GPL's
-corresponding-source and licensing requirements. Recipients must retain the
-freedom to study, modify and redistribute the covered work. Private changes do
-not have to be published. This is free software with copyleft terms; it is not
-a waiver of all conditions. The full [LICENSE](LICENSE) is authoritative; see
-the GNU project's [GPL FAQ](https://www.gnu.org/licenses/gpl-faq.en.html) for
-explanations of private changes and distributing modified versions.
+You may study, change and share covered work, including commercially, under
+the GPL. Private changes need not be published. When redistributing covered
+work, retain applicable notices and identify changes and dates. For web
+distribution of covered object code, provide equivalent access to the matching
+corresponding source, including the build scripts, as described in
+[GPL section 6](LICENSE).
 
-Start with [how the integration works](docs/INTEGRATION.md) and the
-[guide to adapting it to another game](docs/PORTING.md). Reusing the technique
-does not grant rights over a game's code or assets: the scope below still
-applies to each dependency and to any new host or donor game.
+## Adventure engine
 
-## What the licence covers
+The [pinned web port](https://github.com/zalo/sm64coopdx/tree/1277ec162448cbb8944100a8411ec6bb394c9d10)
+has no repository-wide redistribution licence. It includes decompiled game code
+and SDK headers with Silicon Graphics and Nintendo notices. This build excludes
+`lib/src/guLookAtRef.c`. Permission to redistribute the remaining upstream
+material, including compiled copies and localisation files, remains unresolved.
+Review the upstream rights before redistributing it. A public checkout alone
+does not establish permission. See [GitHub’s licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
 
-This grant covers only the contributors' original work. It does not relicense
-third-party code, patch context, game assets, character designs, trademarks or
-other material belonging to their respective owners. Where a file combines
-original changes with third-party material, this grant covers the original
-changes; the original material retains its existing notices and permissions.
+The [engine component notices](engine/THIRD-PARTY-NOTICES.txt) apply to
+individual libraries. Keep them with the engine. The [original native project](https://github.com/memelees/super-melee-64)
+limits its release assets to reviewed sources and build kits and excludes
+locally built engine binaries. Its GPL grant covers its original contributions.
 
-| Material | Applicable scope |
-| --- | --- |
-| Original Super Melee 64 integration and release tools | GPL-3.0-or-later, subject to individual source notices |
-| Bundled Smash Royale adapter source and changes | Preserve individual notices, bootstrap manifest and included GPL/upstream notices |
-| Upstream native port code | Its upstream licenses; see the preserved notices below |
-| Upstream decompiled SM64/Melee game code and patch context | No license is granted here; review the upstream notices and provenance |
-| User-supplied ROMs/discs and extracted models, textures, audio or fonts | Not included or licensed by this project |
-| Third-party libraries and official mod patches fetched during setup | Their own upstream notices and permissions |
+## Other material
 
-The native Melee upstream explicitly distinguishes its GPL port code from
-decompiled game code for which it offers no redistribution permission. Read
-[UPSTREAM-LICENSING.txt](outputs/sm64-melee-lab/release/UPSTREAM-LICENSING.txt)
-and [THIRD-PARTY.txt](outputs/sm64-melee-lab/release/THIRD-PARTY.txt).
-The bundled source adapter also contains patches against that upstream code.
-Calling a package "source-only" does not resolve those underlying permissions.
-
-Distributable project artifacts are the reviewed source repository and source
-build kits. Do not upload locally built game apps, engine binaries, game images,
-extracted art/audio, saved games, recordings or local dependency/build trees as
-project release assets. The small installer helper is built from its published
-source and contains only the reviewed source kit and original branding.
-
-The automated content checks detect accidental assets, binaries and common
-credential formats. They do not establish copyright ownership, grant missing
-permissions or constitute legal clearance. The bootstrap composition and its
-remaining review boundary are documented in
-[Bootstrap provenance](docs/BOOTSTRAP-PROVENANCE.md).
+Third-party code, patch context, characters, game data, music and trademarks
+retain their respective ownership and terms. This project grants no rights to
+the cartridge, disc, extracted content or Team Akaneia’s roster delta.
+[Credits and notices](NOTICES.md) identify the libraries, fonts, mod sources
+and separate redistribution question for that delta.

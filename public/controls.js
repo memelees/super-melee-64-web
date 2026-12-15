@@ -158,8 +158,7 @@ function steer(e) {
   const scale = Math.max(r.width * 0.36, Math.hypot(x, y))
   sx = x / scale
   sz = y / scale
-  stick.firstChild.style.transform =
-    'translate(' + sx * r.width * 0.31 + 'px,' + sz * r.height * 0.31 + 'px)'
+  stick.firstChild.style.transform = 'translate(' + sx * r.width * 0.31 + 'px,' + sz * r.height * 0.31 + 'px)'
 }
 stick.onpointerdown = (e) => {
   stickId = e.pointerId
@@ -298,4 +297,27 @@ export function cameraInput(dt, mine) {
   if (f && !travel && !$('travel').hidden) $('travel').click()
   swap = b
   travel = f
+}
+
+// The adventure engine polls one packed controller state per simulation tick.
+// Share the fighter picker's keyboard, touch and gamepad input paths.
+export function adventureInput() {
+  if (!active() || document.hidden) return 0
+  const input = controls(0, { yaw: 0 })
+  const pad = navigator.getGamepads?.()?.find((p) => p?.connected)
+  const down = (i) => !!pad?.buttons[i]?.pressed
+  const axis = (i) => pad?.axes[i] || 0
+  const pressed = (code) => keys.has(code)
+  const a = input.jump || pressed('KeyF') || (input.up && input.special)
+  const b = input.attack || input.grab || (input.special && !input.up && !input.down)
+  const z = input.down || input.shield || input.dodge
+  let buttons = (a ? 0x8000 : 0) | (b ? 0x4000 : 0) | (z ? 0x2000 : 0)
+  if (pressed('Enter') || pressed('KeyP') || down(9)) buttons |= 0x1000
+  if (pressed('KeyC') || down(11)) buttons |= 16
+  if (pressed('ArrowUp') || axis(3) < -0.55 || down(12)) buttons |= 8
+  if (pressed('ArrowDown') || axis(3) > 0.55 || down(13)) buttons |= 4
+  if (pressed('ArrowLeft') || axis(2) < -0.55 || down(14)) buttons |= 2
+  if (pressed('ArrowRight') || axis(2) > 0.55 || down(15)) buttons |= 1
+  const gain = 80 / Math.max(1, Math.hypot(input.x, input.z))
+  return buttons | ((Math.round(input.x * gain) & 255) << 16) | ((Math.round(-input.z * gain) & 255) << 24)
 }

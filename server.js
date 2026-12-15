@@ -2,12 +2,12 @@ import { asInput, normalizeJoin, applySelection } from './public/protocol.js'
 import { serveAkaneia } from './local-akaneia.js'
 import { pack, unpack } from './public/wire.js'
 import { makeTerrain } from './public/terrain.js'
-import { openAsBlob } from 'node:fs'
+import { existsSync, openAsBlob } from 'node:fs'
 import { readCartridge } from './public/import.js'
 import { WORLD_CAPACITY, MAPS } from './public/sim.js'
 import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -20,7 +20,17 @@ const VENDOR = new Map(
     fileURLToPath(new URL('./node_modules/three/build/' + name, import.meta.url)),
   ]),
 )
+// The Mac launcher can reuse the three engine files in a local static build.
+// Limit the file server to these names, even for builds outside the project.
+const ADVENTURE = new Map(
+  ['sm64coopdx.js', 'sm64coopdx.wasm', 'sm64coopdx.data', 'THIRD-PARTY-NOTICES.txt'].map((name) => [
+    '/engine/' + name,
+    fileURLToPath(new URL('./dist/engine/' + name, import.meta.url)),
+  ]),
+)
+ADVENTURE.set('/vendor/peerjs.min.js', fileURLToPath(new URL('./dist/vendor/peerjs.min.js', import.meta.url)))
 const MIME = {
+  '.data': 'application/octet-stream',
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
   '.js': 'text/javascript',
@@ -46,7 +56,7 @@ function fail(response, status) {
   response.end(String(status))
 }
 
-async function serve(request, response, lobby) {
+async function serve(request, response, lobby, adventure) {
   response.setHeader('X-Content-Type-Options', 'nosniff')
   response.setHeader('Referrer-Policy', 'no-referrer')
   response.setHeader('Cache-Control', 'no-cache')
@@ -70,12 +80,17 @@ async function serve(request, response, lobby) {
   const resource = path === '/' ? '/index.html' : path
   const type = MIME[extname(resource)]
   if (!type) return fail(response, 404)
-  let file = VENDOR.get(resource)
+  let file = VENDOR.get(resource) || (adventure && ADVENTURE.get(resource))
   if (!file) {
     const target = resolve(PUBLIC, '.' + resource)
     if (!target.startsWith(PUBLIC)) return fail(response, 404)
     file = await realpath(target)
     if (!file.startsWith(PUBLIC)) return fail(response, 404)
+  }
+  if (adventure && resource === '/index.html') {
+    const html = (await readFile(file, 'utf8')).replace('<html lang="en">', '<html lang="en" data-adventure>')
+    response.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(html) })
+    return response.end(request.method === 'HEAD' ? undefined : html)
   }
   const info = await stat(file)
   if (!info.isFile()) return fail(response, 404)
@@ -103,12 +118,12 @@ function validOrigin(req) {
   }
 }
 
-export async function localServer() {
+export async function localServer({ adventure = false } = {}) {
   const path = process.env.SM64_ROM
   const rom = path ? await readCartridge(await openAsBlob(path)) : null
-  return createArenaServer(rom)
+  return createArenaServer(rom, adventure && [...ADVENTURE.values()].every(existsSync))
 }
-export function createArenaServer(rom = null) {
+export function createArenaServer(rom = null, adventure = false) {
   // A dedicated host can supply its own local cartridge. On an asset-free
   // deployment the first active browser runs the same simulation in a Worker.
   const levels = new Map()
@@ -121,7 +136,7 @@ export function createArenaServer(rom = null) {
   let nextId = 1
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 24576, perMessageDeflate: false })
   const http = createServer((req, res) => {
-    serve(req, res, lobby).catch(() => {
+    serve(req, res, lobby, adventure).catch(() => {
       if (!res.headersSent) fail(res, 404)
       else res.destroy()
     })
@@ -233,8 +248,7 @@ export function createArenaServer(rom = null) {
       case 'frame': {
         const room = ws.room
         if (!room || room.match || room.leader !== ws) return
-        if (!Number.isSafeInteger(msg.tick) || msg.tick < 0 || msg.tick <= (room.previous?.tick ?? -1))
-          return
+        if (!Number.isSafeInteger(msg.tick) || msg.tick < 0 || msg.tick <= (room.previous?.tick ?? -1)) return
         try {
           const state = unpack(msg, room.map, room.mode)
           if (state.players.length !== WORLD_CAPACITY) return
